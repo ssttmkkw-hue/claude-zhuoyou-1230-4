@@ -40,7 +40,7 @@
     const SEATS = opts.alone ? [0] : [0, 1, 2], pace = opts.pace || 1;
     const cap = opts.cap || S.MAX_PIECES, limit = LIMIT * pace, countdown = COUNTDOWN * pace, mood = opts.mood || MOODS[opts.head || 0] || {}, drawEvery = (mood.draw ? mood.draw * 1000 : DRAW_EVERY) * pace, lag = (mood.lag || 0) * 1000 * pace, scanEvery = SCAN_EVERY * pace, head = (opts.head || 0) * 1000 * pace;
     const seed = opts.seed >>> 0, rand = rng(seed);
-    const group = opts.words ? { name: opts.title || OWN, words: opts.words.map(name => ({ name, protos: [] })) } : W.GROUPS[opts.group === undefined ? Math.floor(rand() * W.GROUPS.length) : opts.group];
+    const group = opts.words ? { name: opts.title || OWN, words: opts.words.map(name => ({ name, protos: [] })) } : W.at(opts.group === undefined ? Math.floor(rand() * W.GROUPS.length) : opts.group);
     const dealt = shuffled([0, 1, 2, 3, 4, 5], rand).slice(0, 3), targets = opts.targets || dealt; // 指定词号只用于固定局面
     const round = opts.round || 0, order = SEATS.map(i => (i + round) % SEATS.length); // 同刻裁决顺序，每轮轮转
     const machines = opts.alone ? [] : opts.machines || [1, 2];
@@ -191,7 +191,7 @@
     const frames = seat => JSON.parse(JSON.stringify(seats[seat].frames));
     /* 揭晓后才给的作画过程，带每一步的时刻；揭晓前返回 null，机器和别席都拿不到。 */
     const film = seat => phase === 'reveal' ? frames(seat).map((pieces, i) => ({ t: seats[seat].times[i], pieces })) : null;
-    return { act, advanceTo, view, checkGuess, save, frames, film, log: () => JSON.parse(JSON.stringify(log)), get phase() { return phase; }, get seq() { return seq; }, seed, round, groupIndex: W.GROUPS.indexOf(group) };
+    return { act, advanceTo, view, checkGuess, save, frames, film, log: () => JSON.parse(JSON.stringify(log)), get phase() { return phase; }, get seq() { return seq; }, seed, round, groupIndex: W.indexOf(group) };
   }
   /* 由存档重建；存档里若有不合法的动作，返回 null。 */
   function restore(opts, saved) {

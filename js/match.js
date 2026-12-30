@@ -23,7 +23,7 @@
   /* 单人局的限定图元：每轮给三种。两种太少，多数词组里凑不出三个画得成的词。
      只用“至少三个词有现成画法”的搭配，三席的词也从这几个里抽，所以谁都画得出来，机器也认得。 */
   const TRIOS = S.SHAPE_IDS.flatMap((a, i, all) => all.slice(i + 1).flatMap((b, j) => all.slice(i + j + 2).map(c => [a, b, c])));
-  const fits = (group, kit) => W.GROUPS[group].words.flatMap((w, i) => w.protos.some(p => p.every(q => kit.includes(q[0]))) ? [i] : []);
+  const fits = (group, kit) => W.at(group).words.flatMap((w, i) => w.protos.some(p => p.every(q => kit.includes(q[0]))) ? [i] : []);
   function soloKit(m, k) {
     const r = G.rng((m.seed ^ 0x51ed270b) + k * 7919), able = TRIOS.filter(t => fits(m.groups[k], t).length >= 3), kit = able[Math.floor(r() * able.length)];
     return { kit, targets: G.shuffled(fits(m.groups[k], kit), r).slice(0, 3) };
@@ -37,6 +37,8 @@
     const names = list.map((s, i) => [...String(s).replace(/\s+/g, '')].slice(0, CROWD.len).join('') || NICK[i]), twin = names.find((s, i) => names.indexOf(s) < i);
     return { names, error: twin ? `有两个人都叫“${twin}”，请改一个` : '' };
   }
+  /* 一局里的词组要么都是主题词，要么都是撞脸词。 */
+  const kindred = groups => groups.every(i => W.at(i) && W.isAlike(i) === W.isAlike(groups[0])), isAlike = m => W.isAlike(m.groups[0]);
   /* 一局共几轮；聚会局按幅数算，每人画 laps 幅；每日一题只有一轮。 */
   const total = m => m.daily ? 1 : m.mode === 'party' ? m.names.length * m.laps : ROUNDS;
 
@@ -103,7 +105,7 @@
     }
     if (![6, 7].includes(p.length) || !/^[0-9a-z]{1,7}$/.test(p[1])) return { error: '链接不完整' };
     const seed = parseInt(p[1], 36), pace = +p[2], look = mode === 'solo' && +p[3] >= 200, rest = +p[3] - (look ? 200 : 0), trio = mode === 'solo' && rest >= 100, knob = rest - (trio ? 100 : 0), groups = ints(p[4]), scores = ints(p[5]);
-    if (seed > 4294967295 || ![1, 2].includes(pace) || !/^\d+$/.test(p[3]) || !(mode === 'duo' ? [0, LEAN, FEW, MIX, KIT] : G.HEADS).includes(knob) || groups.length !== ROUNDS || new Set(groups).size !== ROUNDS || !groups.every(i => W.GROUPS[i]) || !fair(scores, mode)) return { error: '链接不完整' };
+    if (seed > 4294967295 || ![1, 2].includes(pace) || !/^\d+$/.test(p[3]) || !(mode === 'duo' ? [0, LEAN, FEW, MIX, KIT] : G.HEADS).includes(knob) || groups.length !== ROUNDS || new Set(groups).size !== ROUNDS || !kindred(groups) || !fair(scores, mode)) return { error: '链接不完整' };
     const head = mode === 'duo' ? 0 : knob, kit = trio || mode === 'duo' && knob === KIT, mix = mode === 'duo' && knob === MIX, cap = mode === 'duo' && !kit && !mix && knob || undefined; if (p.length === 7 && !unpackPics(p[6], picsOf({ mode }), cap)) return { error: '链接不完整' };
     return { mode, seed, pace, head, ...cap && { cap }, ...kit && { kit }, ...mix && { mix }, ...look && { look: 1 }, groups, scores, ...p.length === 7 && { pics: p[6] }, error: '' };
   }
@@ -116,8 +118,8 @@
 
   /* 教过的画法。book 为全部记录 [{ g: 词组 id, w: 词, p: 压缩后的画 }]，由远到近；开局时把这一局用得上的抄进存档，记作 [词组序号, 词号, 画]，之后再教也不影响这一局的重放。 */
   const LESSONS = 2, LEARN_MIN = 2; // 每个词最多记几幅，每幅至少几件
-  const lessons = (book, groups) => book.flatMap(b => { const i = W.GROUPS.findIndex(g => g.id === b.g), w = i < 0 ? -1 : W.GROUPS[i].words.findIndex(x => x.name === b.w); return groups.includes(i) && w >= 0 ? [[i, w, b.p]] : []; });
-  const learnt = (m, group) => { const mine = (m.taught || []).filter(t => t[0] === group); return mine.length ? W.GROUPS[group].words.map((_, w) => mine.filter(t => t[1] === w).map(t => unpackPics(t[2], 1)[0])) : undefined; };
+  const lessons = (book, groups) => book.flatMap(b => groups.flatMap(i => { const w = W.at(i).words.findIndex(x => x.name === b.w); return w >= 0 ? [[i, w, b.p]] : []; })); // 词不重名，撞脸词组里也按词找
+  const learnt = (m, group) => { const mine = (m.taught || []).filter(t => t[0] === group); return mine.length ? W.at(group).words.map((_, w) => mine.filter(t => t[1] === w).map(t => unpackPics(t[2], 1)[0])) : undefined; };
   const lawful = m => Array.isArray(m.taught) && m.taught.length > 0 && m.mode === 'solo' && !m.rival && !m.daily && m.taught.every(t => Array.isArray(t) && t.length === 3 && m.groups.includes(t[0]) && Number.isInteger(t[1]) && t[1] >= 0 && t[1] < 6 && (unpackPics(t[2], 1) || [[]])[0].length >= LEARN_MIN && m.taught.filter(x => x[0] === t[0] && x[1] === t[1]).length <= LESSONS);
 
   /* 把玩家写的一段文字拆成词。空格、换行、逗号、顿号、分号都算分隔，重复的只留一个。error 为空才能用。 */
@@ -139,10 +141,10 @@
   }
 
   /* first 可指定首轮词组，avoid 为近来玩过的词组，由远到近；没玩过的先出，不够再从最久没玩的补。
-     双人和聚会局另可给 cap（每幅最多几件）、kit（每轮只给两种图元）或 mix（每轮换一种限制），以及 bank（玩家自己写的词）；双人局写了名字就给 names；聚会局要给 names（按座次）和 laps（每人画几幅），也可给 relay（两人接力）。单人局可给 kit（每轮只给三种图元）和 book（教过机器的画法）。 */
-  function create({ mode, seed, pace = 1, head = 0, first, avoid = [], cap, kit, mix, bank, names, laps, relay, book }) {
-    const all = G.shuffled(W.GROUPS.map((_, i) => i), G.rng(seed ^ 0x5bd1e995));
-    let order = [...all.filter(i => !avoid.includes(i)), ...new Set(avoid.filter(i => W.GROUPS[i]))];
+     双人和聚会局另可给 cap（每幅最多几件）、kit（每轮只给两种图元）或 mix（每轮换一种限制），以及 bank（玩家自己写的词）；双人局写了名字就给 names；聚会局要给 names（按座次）和 laps（每人画几幅），也可给 relay（两人接力）。alike 为真时出撞脸词。单人局可给 kit（每轮只给三种图元）和 book（教过机器的画法）。 */
+  function create({ mode, seed, pace = 1, head = 0, first, avoid = [], cap, kit, mix, bank, names, laps, relay, book, alike }) {
+    const all = G.shuffled(alike ? W.ALIKE.map((_, i) => W.BASE + i) : W.GROUPS.map((_, i) => i), G.rng(seed ^ 0x5bd1e995));
+    let order = [...all.filter(i => !avoid.includes(i)), ...new Set(avoid.filter(i => all.includes(i)))];
     if (first !== undefined) order = [first, ...order.filter(i => i !== first)];
     const m = { v: VERSION, mode, seed: seed >>> 0, pace, head, groups: [], rounds: [], ...cap && { cap }, ...bank && { bank }, ...kit && { kit: true }, ...mix && { mix: true }, ...names && { names }, ...laps && { laps }, ...relay && { relay: true }, ...mode === 'solo' && { look: 1 } };
     m.groups = Array.from({ length: total(m) }, (_, i) => order[i % order.length]); // 题库若比一局的幅数少，才会重复用词组
@@ -157,7 +159,7 @@
   function optsOf(m, k) {
     let seed = m.seed; const r = G.rng(m.seed);
     for (let i = 0; i < k; i++) seed = Math.floor(r() * 4294967296);
-    return { seed, group: m.groups[k], round: k, pace: m.pace, head: m.head || 0, ...m.cap && { cap: m.cap }, ...m.kit && (m.mode === 'solo' ? soloKit(m, k) : { kit: kitOf(m, k) }), ...m.mix && twistOf(m, k), ...m.taught && { taught: learnt(m, m.groups[k]) }, ...m.look && { looks: L.of(W.GROUPS[m.groups[k]].name) }, ...m.relay && { relay: true }, ...m.mode === 'party' && { people: m.names.length, targets: [partyTarget(m, k)] }, ...m.bank && hands(m)[k], ...packName(m.bank) && { title: packName(m.bank) } }; // 旧档没有 head，按不让时算
+    return { seed, group: m.groups[k], round: k, pace: m.pace, head: m.head || 0, ...m.cap && { cap: m.cap }, ...m.kit && (m.mode === 'solo' ? soloKit(m, k) : { kit: kitOf(m, k) }), ...m.mix && twistOf(m, k), ...m.taught && { taught: learnt(m, m.groups[k]) }, ...m.look && { looks: L.of(W.at(m.groups[k]).name) }, ...m.relay && { relay: true }, ...m.mode === 'party' && { people: m.names.length, targets: [partyTarget(m, k)] }, ...m.bank && hands(m)[k], ...packName(m.bank) && { title: packName(m.bank) } }; // 旧档没有 head，按不让时算
   }
   /* 打开第 k 轮：有存档就重放，否则新开。重放不通过返回 null。 */
   function open(m, k) {
@@ -196,7 +198,7 @@
       if (m.rival !== undefined && (m.mode === 'party' || m.bank || m.redo || !fair(m.rival, m.mode, total(m))) || m.redo !== undefined && m.redo !== true) return false;
       if (m.pics !== undefined && (!m.rival || !unpackPics(m.pics, picsOf(m), m.cap))) return false;
       const n = total(m);
-      if (m.groups.length !== n || new Set(m.groups).size < Math.min(n, LEAST) || !m.groups.every(i => W.GROUPS[i])) return false;
+      if (m.groups.length !== n || new Set(m.groups).size < Math.min(n, LEAST) || !kindred(m.groups) || m.bank !== undefined && isAlike(m)) return false;
       if ([m.kit, m.relay, m.mix].some(x => x !== undefined && x !== true) || m.kit && m.cap !== undefined || m.mix && (m.kit || m.cap !== undefined || m.mode === 'solo')) return false;
       if (m.star !== undefined && !(m.mode !== 'solo' && Number.isInteger(m.star.k) && m.star.k >= 0 && m.star.k < n && Number.isInteger(m.star.seat) && m.star.seat >= 0 && m.star.seat < (m.mode === 'duo' ? 2 : m.names.length))) return false; // 大家选出的最妙一幅
       if ((m.cap || m.bank) && m.mode === 'solo' || m.cap !== undefined && ![LEAN, FEW].includes(m.cap)) return false;
@@ -230,7 +232,7 @@
       }
     };
   }
-  const api = { ERAS, LOOK_FROM, soloKit, dayKey, dayNo, dayName, daily, streak, packPics, unpackPics, LESSONS, LEARN_MIN, kitOf, PAIRS, FEW, LEAN, TWISTS, twistOf, packName, BANK, CROWD, NICK, total, parseNames, packBank, unpackBank, isWild, theirs, packDare, unpackDare, accept, redo, parseBank, hands, bond, ROUNDS, KEY, create, optsOf, open, standings, valid, createStore };
+  const api = { isAlike, ERAS, LOOK_FROM, soloKit, dayKey, dayNo, dayName, daily, streak, packPics, unpackPics, LESSONS, LEARN_MIN, kitOf, PAIRS, FEW, LEAN, TWISTS, twistOf, packName, BANK, CROWD, NICK, total, parseNames, packBank, unpackBank, isWild, theirs, packDare, unpackDare, accept, redo, parseBank, hands, bond, ROUNDS, KEY, create, optsOf, open, standings, valid, createStore };
   root.QH = Object.assign(root.QH || {}, { match: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

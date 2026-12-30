@@ -77,7 +77,7 @@
   const toPieces = proto => proto.map(([shape, x, y, size, rot], i) => S.clamp({ id: i + 1, shape, x, y, size, rot }));
   const books = new Map(), ranks = new Map();
   function book(groupName) { // 公开题库里各词的画法
-    if (!books.has(groupName)) books.set(groupName, W.GROUPS.find(g => g.name === groupName).words.map(w => w.protos.map(p => features(toPieces(p)))));
+    if (!books.has(groupName)) books.set(groupName, W.find(groupName).words.map(w => w.protos.map(p => features(toPieces(p)))));
     return books.get(groupName);
   }
   const sign = pieces => pieces.map(p => [p.shape, p.x, p.y, p.size, p.rot].join()).join('|');

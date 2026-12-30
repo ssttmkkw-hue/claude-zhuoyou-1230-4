@@ -1,7 +1,7 @@
 /* 看图连猜：一个人随时能玩的快局。题库里的画一件件出现，点一下就交，猜错或超时三次结束，越往后越快。
    纯函数，不碰界面和存储；时刻由外面传进来，t 是这一题开始后过了多少毫秒。
    同一个种子出的题完全一样，链接 #s=版本.种子.得分 就靠它来比。所以 ask 的算法和 SIZES 发布后不能改，要改就把版本加一。
-   版本 1 只用前十六组词，版本 2 用前二十组；新开的都是版本 2，朋友发来的旧链接照它自己的版本出题。 */
+   版本 1 只用前十六组词，版本 2 用前二十组，版本 3 用撞脸词；新开的是版本 2 或 3，朋友发来的旧链接照它自己的版本出题。 */
 (function (root) {
   'use strict';
   const G = root.QH && root.QH.game || require('./game.js');
@@ -9,7 +9,7 @@
   const A = root.QH && root.QH.ai || require('./ai.js');
   const L = root.QH && root.QH.looks || require('./looks.js');
   const S = root.QH && root.QH.shapes || require('./shapes.js');
-  const LIVES = 3, SIZES = { 1: 16, 2: 20 }, WORDS = 6, VERSION = 2, EARLY = 2, LATE = 1, CALM = 12;
+  const LIVES = 3, SIZES = { 1: 16, 2: 20, 3: 12 }, WORDS = 6, VERSION = 2, TWIN = 3, EARLY = 2, LATE = 1, CALM = 12;
   const upTo = n => Array.from({ length: n }, (_, i) => i);
   const orderOf = (seed, lap, size) => G.shuffled(upTo(size), G.rng((seed ^ 0x2545f491) + lap * 7919));
   const flip = ps => ps.map(p => S.clamp({ ...p, x: S.GRID - p.x, rot: (360 - p.rot) % 360 }));
@@ -17,7 +17,7 @@
   function ask(seed, k, version = VERSION) {
     const size = SIZES[version], lap = Math.floor(k / size), order = orderOf(seed, lap, size), last = lap && orderOf(seed, lap - 1, size)[size - 1];
     if (lap && order[0] === last) [order[0], order[1]] = [order[1], order[0]]; // 不连着两题出同一组
-    const group = order[k % size], g = W.GROUPS[group], answer = G.shuffled(upTo(WORDS), G.rng((seed ^ 0x6a09e667) + group * 7919))[lap % WORDS];
+    const group = order[k % size], g = W.at(version === TWIN ? W.BASE + group : group), answer = G.shuffled(upTo(WORDS), G.rng((seed ^ 0x6a09e667) + group * 7919))[lap % WORDS];
     const r = G.rng((seed ^ 0x3c6ef372) + k * 104729), of = list => list[Math.floor(r() * list.length)];
     const brief = r() < (k < 8 ? 0 : Math.min(.7, (k - 4) * .06)), drawn = brief ? of(L.of(g.name)[answer]) : A.toPieces(of(g.words[answer].protos)), turned = r() < .5 ? flip(drawn) : drawn, back = r() < .5 && k >= 16;
     const pieces = back ? turned.slice().reverse() : turned, gap = Math.max(600, 1500 - 40 * k), rest = Math.max(2500, 7000 - 200 * k);
@@ -55,7 +55,7 @@
   const rank = score => RANKS.find(([n]) => score >= n)[1];
   /* 最好成绩。坏的当没有。 */
   const tidy = b => b && Number.isInteger(b.score) && b.score > 0 && b.score < 10000 && Number.isInteger(b.hits) && b.hits > 0 && b.hits <= b.score ? { score: b.score, hits: b.hits } : null;
-  const api = { LIVES, EARLY, LATE, CALM, ask, create, pack, unpack, rank, tidy };
+  const api = { TWIN, LIVES, EARLY, LATE, CALM, ask, create, pack, unpack, rank, tidy };
   root.QH = Object.assign(root.QH || {}, { dash: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

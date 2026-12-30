@@ -9,7 +9,7 @@
   const ONE = 1, SET = 2, MAX = 5, CHANCES = 3; // 一条链接最多几幅；猜错几次就揭晓
   const shift = p => [...p].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7) % 6;
   /* list 为 [{ group, word, pieces }]，序号都从 0 起。 */
-  function pack(list) { return '#g=' + [list.length > 1 ? SET : ONE, ...list.flatMap(({ group, word, pieces }) => { const p = M.packPics([pieces]); return [W.GROUPS[group].id, (word + shift(p)) % 6, p]; })].join('.'); }
+  function pack(list) { return '#g=' + [list.length > 1 ? SET : ONE, ...list.flatMap(({ group, word, pieces }) => { const p = M.packPics([pieces]); return [W.at(group).id, (word + shift(p)) % 6, p]; })].join('.'); }
   /* 不是画谜链接返回 null；坏了的带 error。 */
   function unpack(hash) {
     if (!/^#g=/.test(hash)) return null;
@@ -17,10 +17,10 @@
     if (v !== String(n === 1 ? ONE : SET) || !Number.isInteger(n) || n < 1 || n > MAX) return { error: '链接不完整' };
     const list = [];
     for (let i = 0; i < p.length; i += 3) {
-      const [id, a, pic] = p.slice(i, i + 3), group = W.GROUPS.findIndex(g => g.id === id), pics = M.unpackPics(pic, 1);
+      const [id, a, pic] = p.slice(i, i + 3), group = W.byId(id), pics = M.unpackPics(pic, 1);
       if (/^[a-z]+$/.test(id) && group < 0) return { error: '这里有新出的词组，请刷新一下再打开' };
       if (group < 0 || !/^[0-5]$/.test(a) || !pics || !pics[0].length) return { error: '链接不完整' };
-      list.push({ group, words: W.GROUPS[group].words.map(w => w.name), answer: (+a - shift(pic) + 6) % 6, pieces: pics[0] });
+      list.push({ group, words: W.at(group).words.map(w => w.name), answer: (+a - shift(pic) + 6) % 6, pieces: pics[0] });
     }
     return { list, error: '' };
   }

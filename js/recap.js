@@ -20,7 +20,7 @@
   }
   /* 一幅画像某个词几成；自己出的词没有画法可比，返回 null。 */
   function like(group, pieces, word, taught) {
-    if (!pieces.length || !W.GROUPS.some(g => g.name === group)) return null;
+    if (!pieces.length || !W.find(group)) return null;
     return A.rank(group, pieces, taught).find(r => r.word === word).score;
   }
   const best = (list, f) => list.reduce((a, x) => a === null || f(x) > f(a) ? x : a, null);

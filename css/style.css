@@ -239,6 +239,8 @@ div.row{border:2px solid transparent}
 .hint.bad{font-weight:700;color:#a01818}
 .boardbox{flex:1;min-height:0;container-type:size;display:grid;place-items:end center}
 .board{width:min(100cqw,100cqh);aspect-ratio:1;background:var(--paper);border-radius:6px;touch-action:none;cursor:crosshair;color:var(--me)}
+/* 画里的东西随时重画，手指要一直按在画板本身上，不然移动事件会丢，下一次点按也会被浏览器吞掉 */
+.board *{pointer-events:none}
 .board:focus:not(:focus-visible){outline:none}
 .grid{stroke:var(--rule);stroke-width:.025;fill:none}
 .sel{fill:none;stroke:var(--ink);stroke-width:.05;stroke-dasharray:.16 .12}
@@ -400,3 +402,5 @@ dialog::backdrop{background:#17263aa6}
 .typing>:not(.big,#said,.foot),.typing>.foot>:not(#ok){display:none}
 .typing>.big{grid-column:1/-1;width:min(100%,max(90px,var(--see) - 76px),330px)}
 .typing>.foot{margin:0;padding:0}
+/* 撞脸词：样图里最能分清的一笔 */
+.key .ink{stroke:#d9480f}.key .fill{fill:#d9480f2e}.look.on figcaption{font-weight:700}

@@ -133,7 +133,7 @@
   const made = new Map();
   /* 一组六个词的简笔画法，按词号排，形式和玩家教过的画法一样。自己出的词没有，返回 null。 */
   function of(groupName) {
-    const g = W.GROUPS.find(x => x.name === groupName); if (!g) return null;
+    const g = W.find(groupName); if (!g) return null;
     if (!made.has(groupName)) made.set(groupName, g.words.map(w => (LOOKS[w.name] || []).map(t => A.toPieces(parse(t)))));
     return made.get(groupName);
   }

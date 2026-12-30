@@ -16,9 +16,9 @@
   }
   /* 揭晓后的一轮里有哪些画能收。单人只收自己那幅，双人收两幅，聚会收当众画的那幅。 */
   function found(mode, v) {
-    const g = W.GROUPS.find(x => x.name === v.groupName); if (!g) return [];
+    const g = W.find(v.groupName); if (!g) return [];
     /* at、of：第一个认出来的人，在多久（或回放第几步）时认出来，全程多长。早先的记录没有。 */
-    const art = (pieces, answer, said, at, of) => pieces.length && said.includes(answer) ? [{ g: g.id, w: g.words[answer].name, p: M.packPics([pieces]), s: said.every(w => w === answer) ? 1 : 0, ...at >= 0 && of > 0 && { q: Math.min(100, Math.max(1, Math.ceil(at / of * 100))) } }] : [];
+    const art = (pieces, answer, said, at, of) => pieces.length && said.includes(answer) ? [{ g: W.GROUPS[W.home(g.words[answer].name).group].id, w: g.words[answer].name, p: M.packPics([pieces]), s: said.every(w => w === answer) ? 1 : 0, ...at >= 0 && of > 0 && { q: Math.min(100, Math.max(1, Math.ceil(at / of * 100))) } }] : [];
     if (mode === 'party') return art(v.pieces, v.answer, v.guesses.map(x => x.word), (v.guesses.find(x => x.word === v.answer) || {}).t, v.limit);
     if (mode === 'duo') return [0, 1].flatMap(s => { const saw = v.saw && v.saw[1 - s] || {}; return art(v.boards[s], v.answers[s], [v.guesses[1 - s]], saw.step === null ? undefined : saw.step, saw.of); });
     const first = Math.min(...[1, 2].flatMap(s => v.score.seats[s].items.filter(i => i.to === 0 && i.kind === 'hit').map(i => i.t)));

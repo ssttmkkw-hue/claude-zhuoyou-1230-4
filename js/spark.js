@@ -16,7 +16,7 @@
   /* 双人一轮里，by 这一席猜中时得的徽章。只许用两件的局，要一件就猜中才算最简。 */
   function badges(v, by) {
     const to = 1 - by, ps = v.boards[to], saw = v.saw[by]; if (v.guesses[by] !== v.answers[to] || !ps.length) return [];
-    const known = W.GROUPS.some(g => g.name === v.groupName), out = [];
+    const known = !!W.find(v.groupName), out = [];
     if (saw.step !== null && saw.step >= 1 && saw.step <= half(saw.of)) out.push('quick');
     if (ps.length <= (v.cap === 2 ? 1 : 2)) out.push('lean');
     else if (ps.length > 2 && known && A.rank(v.groupName, ps, L.of(v.groupName)).find(r => r.word === v.answers[to]).score < VAGUE) out.push('soul');

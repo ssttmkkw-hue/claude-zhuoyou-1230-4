@@ -536,7 +536,20 @@
         [['rect', 3, 3, 5, 90], ['circle', 3, 3.7, 2.5, 0], ['line', 3, 1.8, 3, 0], ['circle', 4, 1.2, 1, 0]]] }
     ] }
   ];
-  const api = { WILD, ODD, GROUPS };
+  /* 撞脸词：把长得像的六个词凑成一组，词和画法都用上面的，不另写。序号从 BASE 起，和主题词组分开。
+     组和次序发布后不能改，只能在末尾加；同组任意两词的画法，相似度须不超过 0.8（见测试）。 */
+  const BASE = 100, homes = new Map(GROUPS.flatMap((g, group) => g.words.map((w, word) => [w.name, { group, word, w }])));
+  const ALIKE = [
+    ['xcap', '都拱着背', '飞碟 雨伞 乌龟 蘑菇 帐篷 章鱼'], ['xbar', '横着一长条', '白云 滑板 哑铃 热狗 跷跷板 大桥'], ['xbowl', '底下圆肚子', '奖杯 鸭子 米饭 西瓜 螃蟹 茶杯'],
+    ['xlegs', '往下分两条', '裤子 梯子 秋千 靴子 飞机 裙子'], ['xtop', '上面一大团', '红绿灯 爆米花 气球 大树 大象 小花'], ['xpole', '中间一根杆', '帆船 铲子 路灯 旗子 椰子树 船锚'],
+    ['xbox', '方方一大块', '轮船 汽车 相机 电视 菜刀 房子'], ['xtall', '竖着一长块', '手机 菠萝 红包 灯塔 高楼 尺子'], ['xdisc', '一个大圆', '太阳 煎蛋 苹果 灯泡 水壶 蜘蛛'],
+    ['xpair', '左右各一个', '自行车 眼镜 耳机 樱桃 剪刀 公交车'], ['xtip', '尖头朝一边', '叉子 热气球 胡萝卜 小鼓 贝壳 风筝'], ['xpile', '圆圈叠圆圈', '雪人 猫头鹰 葡萄 兔子 糖葫芦 吉他']
+  ].map(([id, name, list]) => ({ id, name, words: list.split(' ').map(n => homes.get(n).w) }));
+  const ALL = [...GROUPS, ...ALIKE], isAlike = i => i >= BASE;
+  const at = i => isAlike(i) ? ALIKE[i - BASE] : GROUPS[i]; // 序号对应的词组，没有就是 undefined
+  const find = name => ALL.find(g => g.name === name), indexOf = g => ALIKE.includes(g) ? BASE + ALIKE.indexOf(g) : GROUPS.indexOf(g), byId = id => indexOf(ALL.find(g => g.id === id));
+  const home = word => homes.get(word); // 一个词原本在哪个主题词组、第几个；画册和画法本都按它记
+  const api = { WILD, ODD, GROUPS, ALIKE, BASE, isAlike, at, find, indexOf, byId, home };
   root.QH = Object.assign(root.QH || {}, { words: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
