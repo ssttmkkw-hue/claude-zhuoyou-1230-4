@@ -10,6 +10,7 @@
   const EPS = 1e-9, EXTRA = 0.3, MISSING = 1; // 多画一件、缺一件各按几成扣
   const MAX_FIT = 1.8; // 整幅画最多放大或缩小到这个倍数再比
   const LATE_SHARE = 6 / 45; // 最后 6 秒，慢速局同比放大
+  const STEADY = 0.75; // 门槛到这个数，才放心让它照简笔画法出手
   const STYLES = { 1: { min: 0.6, lead: 0.15 }, 2: { min: 0.75, lead: 0.2 } };
 
   /* 件与件的形状有多接近。没列出的组合算完全不像。 */
@@ -93,17 +94,22 @@
     return ranks.get(key).map(r => ({ ...r }));
   }
 
-  /* 一次扫描要提交的猜词。先猜把握大的那幅，用掉的编号随即从另一幅的候选里排除。 */
+  /* 把教过的画法和简笔画法并在一起，都按词号排。两样都没有就返回 undefined。 */
+  const both = (taught, looks) => taught && looks ? taught.map((l, i) => [...l, ...looks[i]]) : taught || looks || undefined;
+
+  /* 一次扫描要提交的猜词。
+     简笔画法件数少，半成品也容易对上。所以门槛低的机器平时只照题库画法出手，拿简笔画法核对一遍，两样说的不是同一个词就再等等；最后几秒才全用上。先猜把握大的那幅，用掉的编号随即从另一幅的候选里排除。 */
   function decide(view, style) {
     const out = [], used = [view.target, ...Object.values(view.guesses)];
     if (view.phase !== 'play' || view.locked) return out;
     const late = view.now >= view.limit * (1 - LATE_SHARE) - EPS;
+    const all = both(view.taught, view.looks), eager = view.looks && style.min < STEADY && !late;
     let open = view.boards.map((b, to) => ({ to, pieces: b.pieces })).filter(b => b.to !== view.seat && !(b.to in view.guesses) && b.pieces.length)
-      .map(b => ({ ...b, ranked: rank(view.groupName, b.pieces, view.taught) }));
+      .map(b => ({ ...b, ranked: rank(view.groupName, b.pieces, all), strict: eager && rank(view.groupName, b.pieces, view.taught) }));
     while (open.length) {
       const ready = open.map(b => {
-        const [top, next] = b.ranked.filter(r => !used.includes(r.word)), second = next ? next.score : 0;
-        const sure = top.score >= style.min - EPS && top.score - second >= style.lead - EPS;
+        const [top, next] = (b.strict || b.ranked).filter(r => !used.includes(r.word)), second = next ? next.score : 0;
+        const sure = top.score >= style.min - EPS && top.score - second >= style.lead - EPS && (!b.strict || b.ranked.find(r => !used.includes(r.word)).word === top.word);
         return { ...b, top, next, sure };
       }).filter(b => b.sure || late && b.top.score > 0).sort((a, b) => b.top.score - a.top.score || a.to - b.to);
       if (!ready.length) break;
@@ -113,7 +119,7 @@
     }
     return out;
   }
-  const api = { STYLES, LATE_SHARE, book, features, compare, rank, decide, toPieces };
+  const api = { STYLES, LATE_SHARE, book, features, compare, rank, both, decide, toPieces };
   root.QH = Object.assign(root.QH || {}, { ai: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

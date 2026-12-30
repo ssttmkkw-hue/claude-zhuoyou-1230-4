@@ -34,6 +34,7 @@
      opts.head 为机器让时的秒数：这之前只画不看，之后照常。慢速局同比放大。
      opts.alone 为真时只有一席，用来给同机双人录制一幅画。
      opts.taught 为玩家教过机器的画法，按词号排；它是公开的，随视图交给机器。
+     opts.looks 为简笔画法（js/looks.js），也按词号排；早先的局没有，照旧重放。
      opts.kit 为这一幅只许用的几种图元，机器也只挑用得上的画法来画；opts.cap 为每幅最多几件；opts.words 为玩家自己写的六个词，没有画法，所以只能用于没有机器的双人局。 */
   function createGame(opts) {
     const SEATS = opts.alone ? [0] : [0, 1, 2], pace = opts.pace || 1;
@@ -172,7 +173,7 @@
     function view(seat) {
       const open = phase === 'reveal';
       return JSON.parse(JSON.stringify({
-        phase, seq, seat, round, order, now, limit, countdown, head, lag, styles: machines.map(i => ({ seat: i, ...styleOf(i) })), cap, kit: opts.kit || null, taught: opts.taught || null, groupName: group.name, words: group.words.map(w => w.name),
+        phase, seq, seat, round, order, now, limit, countdown, head, lag, styles: machines.map(i => ({ seat: i, ...styleOf(i) })), cap, kit: opts.kit || null, taught: opts.taught || null, looks: opts.looks || null, groupName: group.name, words: group.words.map(w => w.name),
         target: seats[seat].target, guesses: seats[seat].guesses, locked: seats[seat].locked,
         canUndo: seats[seat].history.length > 0,
         boards: seats.map(s => ({ pieces: s.pieces, locked: s.locked, guessed: Object.keys(s.guesses).map(Number) })), // 猜过谁是公开的，猜了什么不公开

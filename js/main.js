@@ -159,8 +159,10 @@
     const box = document.getElementById('albumbox'), list = album();
     box.innerHTML = `<div class="sheet"><header><h2 id="albumbox-title">画册 ${list.length}/${B.TOTAL}</h2><button data-close>返回</button></header>
       <p>画被人认出来，就收进这里，每个词留最近的一幅。★ 表示没有一个人认错，这样的画只会被同样好的换掉。</p>
+      ${list.length ? '<button id="album-poster">把画册存成一张图</button>' : ''}
       ${B.pages(list).map(g => `<section class="shelf"><h3>${esc(g.name)}<small>${g.n}/${g.words.length}</small></h3>${g.n ? `<div class="stamps">${g.words.map(w => { const ps = w.got && B.drawn(w.got); return `<figure class="stamp${ps ? '' : ' lack'}">${ps ? `<svg class="c0" viewBox="-.15 -.15 6.3 6.3" role="img" aria-label="${describe(ps)}">${inks(ps)}</svg>` : '<i aria-hidden="true">？</i>'}<figcaption>${w.got && w.got.s ? '<span aria-label="没有人认错">★</span> ' : ''}${esc(w.name)}${ps ? '' : '<span class="sr">，还没收到</span>'}</figcaption></figure>`; }).join('')}</div>` : `<p class="note">${g.words.map(w => esc(w.name)).join('、')}</p>`}${g.n < g.words.length ? `<button data-shelf="${g.i}">去画还缺的词</button>` : ''}</section>`).join('')}</div>`;
     box.querySelector('[data-close]').onclick = () => box.close(); box.onclick = e => { if (e.target === box) box.close(); };
+    if (list.length) box.querySelector('#album-poster').onclick = () => showPoster(albumData(list), '画册图');
     box.querySelectorAll('[data-shelf]').forEach(b => { b.onclick = () => {
       if (!store.fresh()) return home(); if (!spare(b)) return;
       const first = +b.dataset.shelf, o = pick(); gift = null; dropDare(); begin({ mode: 'solo', ...o, first, seed: B.seedFor(list, first, newSeed, o) });
@@ -208,7 +210,7 @@
         <p id="names-note" class="note bad" aria-live="polite"></p>
         <button class="${dared || old && !ended || fresh && !gift ? '' : 'main'}" id="go"></button>${storeNote()}</div>
       ${Object.entries(RULES).map(([m, html]) => `<div class="opt" data-for="${m}">${html}</div>`).join('')}
-      ${fresh && !gift ? '' : practice}<button id="sound">${soundText()}</button></section><dialog id="bookbox" aria-labelledby="bookbox-title"></dialog><dialog id="albumbox" aria-labelledby="albumbox-title"></dialog>${daysBox}`);
+      ${fresh && !gift ? '' : practice}<button id="sound">${soundText()}</button></section><dialog id="bookbox" aria-labelledby="bookbox-title"></dialog><dialog id="albumbox" aria-labelledby="albumbox-title"></dialog>${posterBox}${daysBox}`);
     const $ = id => document.getElementById(id), val = n => app.querySelector(`[name=${n}]:checked`).value, box = $('words'), start = $('go');
     const put = (el, t) => { if (el.textContent !== t) el.textContent = t; };
     /* 按当前选择显示对应的选项，并检查能不能开始。 */
@@ -493,6 +495,7 @@
   }
   /* 战绩图：每个人（单人局只有你）的画，配上词和谁猜中了。 */
   const posterBox = '<dialog id="posterbox" aria-labelledby="poster-title"></dialog>';
+  const signoff = () => /^http/.test(location.protocol) ? '来玩：' + location.host + location.pathname : '用几何图元画画，抢着猜';
   function posterData(st) {
     const css = getComputedStyle(document.documentElement), ink = i => css.getPropertyValue('--s' + i).trim(), name = i => people[i].name, { mode } = match;
     const views = st.rows.map(r => M.open(match, r.k).view(0)), won = st.winners.map(name);
@@ -506,7 +509,7 @@
     if (match.rival) { const ours = st.totals[0], they = sum(match.rival); lines.push([{ text: mode === 'duo' ? `朋友猜中 ${they} 次` : `我 ${signed(ours)}，朋友 ${signed(they)}`, color: '#17263a' }]); }
     const top = own.find(c => c.word.startsWith('★ ')); if (top) lines.push([{ text: `★ 大家选的最妙一幅：${top.word.slice(2)}`, color: '#17263a' }]);
     const title = match.daily ? `每日一题，${M.dayName(match.daily)}` : mode === 'duo' ? M.bond(st.totals[0]).name : won.length === people.length ? '大家打成平手' : won.length > 1 ? won.join('、') + '并列第一' : won[0] + '赢了';
-    return { title, lines, cells, inks: people.map((_, i) => ink(i)), cols: twin ? mode === 'duo' ? 4 : 2 : mode === 'duo' || cells.length <= 4 ? 2 : 3, foot: /^http/.test(location.protocol) ? '来玩：' + location.host + location.pathname : '用几何图元画画，抢着猜' };
+    return { title, lines, cells, inks: people.map((_, i) => ink(i)), cols: twin ? mode === 'duo' ? 4 : 2 : mode === 'duo' || cells.length <= 4 ? 2 : 3, foot: signoff() };
   }
   /* ---- 大家选出最妙的一幅：双人和聚会打完后，全桌商量着点一幅，存进这一局，战绩图上也标出来 ---- */
   const starBox = () => '<div id="star"></div><dialog id="starbox" aria-labelledby="starbox-title"></dialog>';
@@ -533,18 +536,21 @@
     box.onclick = e => { if (e.target === box) box.close(); };
     show();
   }
-  function wirePoster(st) {
-    const box = document.getElementById('posterbox');
-    document.getElementById('poster').onclick = guarded(() => {
-      const data = posterData(st), canvas = I.render(data, getComputedStyle(document.body).fontFamily), url = canvas.toDataURL('image/png');
-      box.innerHTML = `<div class="sheet"><header><h2 id="poster-title">战绩图</h2><button data-close>返回</button></header><p>长按图片，可以存到相册或发给朋友。</p>
-        <img class="poster" src="${url}" width="${canvas.width}" height="${canvas.height}" alt="战绩图：${esc(data.title)}。${esc(data.cells.map(c => c.word + '，' + c.note).join('；'))}">
-        <div class="two"><a class="button" download="抢画快猜.png" href="${url}">下载图片</a><button id="send" hidden>发给朋友</button></div></div>`;
-      box.querySelector('[data-close]').onclick = () => box.close();
-      // 能直接调出系统分享时才给这个按钮；取消分享也会报错，不必理会
-      canvas.toBlob(b => { try { const files = [new File([b], '抢画快猜.png', { type: 'image/png' })], send = box.querySelector('#send'); if (!navigator.canShare || !navigator.canShare({ files })) return; send.hidden = false; send.onclick = () => navigator.share({ files }).catch(() => {}); } catch { /* 只留长按和下载 */ } });
-      box.showModal(); box.scrollTop = 0;
-    });
+  /* 画册图：收到的画按词组排好，拼成一张。 */
+  function albumData(list) {
+    const ink = getComputedStyle(document.documentElement).getPropertyValue('--s0').trim(), got = B.pages(list).flatMap(g => g.words.map(w => w.got).filter(Boolean)), n = got.length, stars = got.filter(b => b.s).length;
+    return { title: `我的画册 ${n}/${B.TOTAL}`, lines: [[{ text: stars ? `★ 没有人认错的有 ${stars} 幅` : '画被人认出来，就收进来', color: '#17263a' }]], cells: got.map(b => ({ pieces: B.drawn(b), color: ink, word: (b.s ? '★ ' : '') + b.w })), inks: [ink], cols: n <= 4 ? 2 : n <= 12 ? 3 : n <= 30 ? 4 : 5, cap: 48, foot: signoff() };
+  }
+  const wirePoster = st => { document.getElementById('poster').onclick = guarded(() => showPoster(posterData(st), '战绩图')); };
+  function showPoster(data, kind) {
+    const box = document.getElementById('posterbox'), canvas = I.render(data, getComputedStyle(document.body).fontFamily), url = canvas.toDataURL('image/png');
+    box.innerHTML = `<div class="sheet"><header><h2 id="poster-title">${kind}</h2><button data-close>返回</button></header><p>长按图片，可以存到相册或发给朋友。</p>
+      <img class="poster" src="${url}" width="${canvas.width}" height="${canvas.height}" alt="${kind}：${esc(data.title)}。${esc(data.cells.map(c => c.note ? c.word + '，' + c.note : c.word).join('；'))}">
+      <div class="two"><a class="button" download="抢画快猜.png" href="${url}">下载图片</a><button id="send" hidden>发给朋友</button></div></div>`;
+    box.querySelector('[data-close]').onclick = () => box.close();
+    // 能直接调出系统分享时才给这个按钮；取消分享也会报错，不必理会
+    canvas.toBlob(b => { try { const files = [new File([b], '抢画快猜.png', { type: 'image/png' })], send = box.querySelector('#send'); if (!navigator.canShare || !navigator.canShare({ files })) return; send.hidden = false; send.onclick = () => navigator.share({ files }).catch(() => {}); } catch { /* 只留长按和下载 */ } });
+    box.showModal(); box.scrollTop = 0;
   }
   function final() {
     busy = false; onOther = null;
@@ -1045,13 +1051,13 @@
         <div class="seen">${picture(pieces, seat)}<div><p>${secs(g.t)} 秒出手，${v.lag && g.t < v.limit * (1 - A.LATE_SHARE) ? `看的是 ${v.lag / 1000} 秒前的画，` : ''}看到 ${pieces.length} 件图元</p><p><b>${esc(v.words[top.word])} ${pct(top.score)}</b>${next ? `，其次${esc(v.words[next.word])} ${pct(next.score)}` : ''}</p><p>和${esc(v.words[top.word])}对得上 ${top.pairs} 件${top.missing ? `，还缺 ${top.missing} 件` : ''}${top.extra ? `，多出 ${top.extra} 件` : ''}</p></div></div>
         <p class="note">${v.head && !v.lag ? `让时到 ${v.head / 1000} 秒为止。` : ''}${SEAT[s].name}的门槛：${need}。${sure ? '' : `没全够，但已是最后 ${v.limit / 45000 * 6} 秒，就猜最像的。`}</p></article>`;
     }).join('');
-    const end = ps.length ? A.rank(v.groupName, ps, v.taught) : null, own = end && end.find(r => r.word === answer);
+    const end = ps.length ? A.rank(v.groupName, ps, A.both(v.taught, v.looks)) : null, own = end && end.find(r => r.word === answer);
     const verdict = !end ? '' : end[0].word === answer ? `画到最后，它最像${esc(v.words[answer])}，${pct(own.score)}。` : `画到最后，它像${esc(v.words[end[0].word])} ${pct(end[0].score)}，像${esc(v.words[answer])} ${pct(own.score)}。`;
-    const all = W.GROUPS.find(g => g.name === v.groupName).words[answer].protos, able = v.kit ? all.filter(p => p.every(q => v.kit.includes(q[0]))) : all, taught = v.taught ? v.taught[answer] : [];
-    const protos = [...able.map(A.toPieces), ...taught]; // 限定图元的局，只列当时拼得出的画法
+    const all = W.GROUPS.find(g => g.name === v.groupName).words[answer].protos, able = v.kit ? all.filter(p => p.every(q => v.kit.includes(q[0]))) : all, fit = p => !v.kit || p.every(q => v.kit.includes(q.shape)), taught = v.taught ? v.taught[answer] : [], brief = v.looks ? v.looks[answer].filter(fit) : [];
+    const protos = [...able.map(A.toPieces), ...brief, ...taught]; // 限定图元的局，只列当时拼得出的画法
     box.innerHTML = `<div class="sheet"><header><h2 id="why-title">机器怎么看${whose}的画</h2><button data-close>返回</button></header>${cards}
-      <h3>${v.kit ? `只用${S.kitName(v.kit)}，` : ''}机器认识的${esc(v.words[answer])}</h3><p>${verdict}机器把画挪到下面的画法上，逐件比形状、位置、大小和角度。整幅偏一点、左右反过来都不要紧，多画的细节只轻扣，缺了主体才重扣。</p>
-      <div class="looks">${protos.map((p, i) => `<figure class="look"><svg class="proto" viewBox="-.15 -.15 6.3 6.3" role="img" aria-label="第 ${i + 1} 种画法，${describe(p)}">${inks(p)}</svg>${i < able.length ? '' : '<figcaption>你教的</figcaption>'}</figure>`).join('')}</div></div>`;
+      <h3>${v.kit ? `只用${S.kitName(v.kit)}，` : ''}机器认识的${esc(v.words[answer])}</h3><p>${verdict}机器把画挪到下面的画法上，逐件比形状、位置、大小和角度。整幅偏一点、左右反过来都不要紧，多画的细节只轻扣，缺了主体才重扣。${brief.length ? '标着“简笔”的件数少，乙一直会拿来比；甲性子急，平时只用来核对，最后几秒才靠它猜。' : ''}</p>
+      <div class="looks">${protos.map((p, i) => `<figure class="look"><svg class="proto" viewBox="-.15 -.15 6.3 6.3" role="img" aria-label="第 ${i + 1} 种画法，${describe(p)}">${inks(p)}</svg>${i < able.length ? '' : `<figcaption>${i < able.length + brief.length ? '简笔' : '你教的'}</figcaption>`}</figure>`).join('')}</div></div>`;
     box.querySelector('[data-close]').onclick = () => box.close();
     box.onclick = e => { if (e.target === box) box.close(); };
     box.showModal(); box.scrollTop = 0;
@@ -1096,6 +1102,9 @@
     app.querySelectorAll('[data-ledger]').forEach(b => { b.onclick = guarded(() => { const l = document.getElementById('ledger-' + b.dataset.ledger); l.hidden = !l.hidden; b.setAttribute('aria-expanded', !l.hidden); }); });
     wireFooter(back); wireFilms(() => current); wireTeach(v);
   }
+
+  /* 存一份在本机，之后没有网络也能打开。直接打开文件时用不了，不影响玩。 */
+  if ('serviceWorker' in navigator && /^http/.test(location.protocol)) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 
   home();
 })();

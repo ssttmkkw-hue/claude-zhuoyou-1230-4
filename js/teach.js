@@ -5,6 +5,7 @@
   const A = root.QH && root.QH.ai || require('./ai.js');
   const M = root.QH && root.QH.match || require('./match.js');
   const W = root.QH && root.QH.words || require('./words.js');
+  const L = root.QH && root.QH.looks || require('./looks.js');
   const KNOWN = 0.9, ALIKE = 0.8, MAX = 80; // 像到几成算已经认得；和别的词像到几成就会分不清；全本最多几幅
 
   const groupOf = v => W.GROUPS.find(g => g.name === v.groupName);
@@ -19,7 +20,7 @@
   function check(book, v) {
     const g = groupOf(v), word = v.answers[v.seat], pieces = v.boards[v.seat].pieces; if (!g) return { ok: false, why: 'few' };
     if (pieces.length < M.LEARN_MIN) return { ok: false, why: 'few' };
-    const mine = g.words.map(w => book.filter(b => b.g === g.id && b.w === w.name).map(b => M.unpackPics(b.p, 1)[0])), ranked = A.rank(g.name, pieces, mine), own = ranked.find(r => r.word === word), f = A.features(pieces);
+    const mine = g.words.map(w => book.filter(b => b.g === g.id && b.w === w.name).map(b => M.unpackPics(b.p, 1)[0])).map((l, w) => [...l, ...L.of(g.name)[w]]), ranked = A.rank(g.name, pieces, mine), own = ranked.find(r => r.word === word), f = A.features(pieces);
     // 两个方向都比：这幅画像不像别的词，别的词的画法又像不像这幅画
     const near = g.words.map((_, w) => w === word ? 0 : Math.max(ranked.find(r => r.word === w).score, ...[...A.book(g.name)[w], ...mine[w].map(A.features)].map(p => A.compare(p, f).score))), top = near.indexOf(Math.max(...near));
     if (own.score >= KNOWN && own.score > near[top]) return { ok: false, why: 'known' };

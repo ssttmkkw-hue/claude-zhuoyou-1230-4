@@ -64,7 +64,7 @@ test('揭晓前视图不含他人词号与暗猜，揭晓后才公开', () => {
   const g = started(); const o = g.view(1).target;
   g.act(1, { type: 'guess', to: 2, word: [0, 1, 2, 3, 4, 5].find(i => i !== o) });
   const v = g.view(0);
-  assert.deepEqual(Object.keys(v).sort(), ['answers', 'boards', 'bonus', 'canUndo', 'cap', 'countdown', 'groupName', 'guesses', 'head', 'kit', 'lag', 'limit', 'locked', 'now', 'order', 'phase', 'reasons', 'round', 'score', 'seat', 'seq', 'styles', 'target', 'taught', 'timeUp', 'words']);
+  assert.deepEqual(Object.keys(v).sort(), ['answers', 'boards', 'bonus', 'canUndo', 'cap', 'countdown', 'groupName', 'guesses', 'head', 'kit', 'lag', 'limit', 'locked', 'looks', 'now', 'order', 'phase', 'reasons', 'round', 'score', 'seat', 'seq', 'styles', 'target', 'taught', 'timeUp', 'words']);
   assert.equal(v.answers, null); assert.equal(v.score, null); assert.equal(v.reasons, null); assert.deepEqual(v.guesses, {});
   for (const b of v.boards) assert.deepEqual(Object.keys(b).sort(), ['guessed', 'locked', 'pieces']); assert.deepEqual(v.boards.map(b => b.guessed), [[], [2], []], '猜过谁公开，猜了什么不公开');
   g.advanceTo(G.LIMIT); assert.equal(new Set(g.view(0).answers).size, 3);
@@ -462,7 +462,7 @@ test('同题挑战：链接往返后题目和甲乙的词、画都相同；改�
   assert.ok(M.valid(JSON.parse(JSON.stringify(n)))); assert.equal(M.valid({ ...n, rival: [1, 2] }), false); assert.equal(M.valid({ ...n, rival: [9, 0, 0, 0, 0] }), false);
   const r = M.redo(n); assert.equal(r.rival, undefined); assert.equal(r.redo, true); assert.deepEqual(r.groups, n.groups); r.rounds = [M.open(r, 0).save()]; assert.ok(M.valid(r)); assert.equal(M.valid({ ...r, rival: scores }), false);
   assert.equal(M.unpackDare('#w=a'), null); assert.equal(M.unpackDare(''), null); assert.match(M.unpackDare(url.replace('#c=2', '#c=1')).error, /版本/);
-  for (const bad of ['#c=', '#c=2', url + '.1', url.slice(0, -3), url.replace('-4', '-5'), url.replace('.24.', '.25.'), '#c=2.zzzzzzz.1.0.0_1_2_3_4.0_0_0_0_0', '#c=2.a.1.0.0_0_2_3_4.0_0_0_0_0', '#c=2.a.1.0.0_1_2_3_99.0_0_0_0_0', '#c=2.a.1.0.0_1_2_3_4.0_0_0_0_<b>']) assert.match(M.unpackDare(bad).error, /不完整/, bad);
+  for (const bad of ['#c=', '#c=2', url + '.1', url.slice(0, -3), url.replace('-4', '-5'), url.replace('.224.', '.225.'), '#c=2.zzzzzzz.1.0.0_1_2_3_4.0_0_0_0_0', '#c=2.a.1.0.0_0_2_3_4.0_0_0_0_0', '#c=2.a.1.0.0_1_2_3_99.0_0_0_0_0', '#c=2.a.1.0.0_1_2_3_4.0_0_0_0_<b>']) assert.match(M.unpackDare(bad).error, /不完整/, bad);
 });
 
 test('难度：反应慢的机器只看得到 lag 之前的画，最后 6 秒才看清；对调看不见的内容不改决策，存档能重放', () => {
@@ -580,7 +580,7 @@ test('教机器认画法：教过之后甲和乙都有把握认出，挪一点�
     g.words.forEach((x, i) => { if (i !== wi) for (const p of x.protos) { const [a, b] = A.rank(g.name, A.toPieces(p), list); assert.ok(a.word === i && a.score - b.score >= .2 - 1e-9, `教了${w.name}后，${x.name}仍认得出`); } });
     assert.equal(T.check(book, v).why, 'known');
   }
-  assert.ok(taught >= 90, `教成 ${taught}，不必或不能教 ${refused}`);
+  assert.ok(taught >= 50, `教成 ${taught}，不必或不能教 ${refused}`);
 });
 test('教画法的把关：太少、太像别的词都不收；画法本理掉坏记录，每词留最近两幅', () => {
   const house = A.toPieces(W.GROUPS[0].words[0].protos[0]), tree = A.toPieces(W.GROUPS[0].words[1].protos[0]);
@@ -639,4 +639,40 @@ test('画册：去画还缺的词，第一轮就抽到没收过的', () => {
     const g = W.GROUPS[group], list = g.words.filter((_, i) => i !== lack).map(w => ({ g: g.id, w: w.name, p: '0', s: 0 })), seed = B.seedFor(list, group, next, { head: 12, pace: 1 });
     const v = M.open(M.create({ mode: 'solo', seed, first: group, head: 12, avoid: [group, 1, 2] }), 0).view(0); assert.deepEqual([v.groupName, v.target], [g.name, lack]);
   }
+});
+
+/* ---- 第 17 轮：简笔画法、画册图、断网也能打开 ---- */
+const L = require('../js/looks.js'), { FRESH } = require('./fresh.js'), I17 = require('../js/poster.js');
+test('简笔画法：每个词都有，都画得出来；同组任意两词的画法，分差不低于 0.2', () => {
+  assert.deepEqual(Object.keys(L.LOOKS).sort(), W.GROUPS.flatMap(g => g.words.map(w => w.name)).sort()); assert.equal(L.of(G.OWN), null);
+  for (const g of W.GROUPS) {
+    const looks = L.of(g.name), all = g.words.map((_, w) => [...A.book(g.name)[w], ...looks[w].map(A.features)]);
+    looks.forEach((list, w) => { assert.ok(list.length); for (const ps of list) {
+      assert.ok(ps.length >= 2 && ps.length <= S.MAX_PIECES); for (const p of ps) { assert.ok(S.SHAPES[p.shape] && p.size >= S.MIN_SIZE && p.size <= S.MAX_SIZE && p.size % S.SIZE_STEP === 0 && p.rot % 45 === 0, g.words[w].name); }
+      const f = A.features(ps); all.forEach((other, i) => { if (i !== w) for (const q of other) assert.ok(Math.max(A.compare(f, q).score, A.compare(q, f).score) <= .8 + 1e-9, `${g.words[w].name} 和 ${g.words[i].name}`); });
+    } });
+  }
+});
+test('简笔画法：没用来补画法的对照画，乙有把握的远多于从前，没有认错的', () => {
+  const count = use => { let sure = 0, wrong = 0; for (const g of W.GROUPS) g.words.forEach((w, i) => { const [a, b] = A.rank(g.name, FRESH[w.name].map((p, k) => S.clamp({ id: k + 1, ...p })), use ? L.of(g.name) : undefined); if (a.word !== i) wrong++; else if (a.score >= .75 && a.score - b.score >= .2) sure++; }); return { sure, wrong }; };
+  const before = count(false), after = count(true); assert.ok(before.sure < 45 && after.sure >= 90, JSON.stringify({ before, after })); assert.equal(after.wrong, 0);
+});
+test('简笔画法：性子急的甲照题库画法出手，两样对不上就等；最后几秒才全用上', () => {
+  const g = W.GROUPS.findIndex(x => x.id === 'tools'), glass = CASES.放大镜[1], view = (now, looks) => ({ phase: 'play', locked: false, seat: 1, target: 0, guesses: {}, now, limit: 45000, groupName: W.GROUPS[g].name, taught: null, looks, boards: [{ pieces: glass.map((p, i) => S.clamp({ id: i + 1, ...p })) }, { pieces: [] }, { pieces: [] }] }), looks = L.of(W.GROUPS[g].name);
+  assert.deepEqual(A.decide(view(20000, looks), A.STYLES[1]), []); assert.deepEqual(A.decide(view(20000, null), A.STYLES[2]), []); assert.equal(A.decide(view(20000, looks), A.STYLES[2])[0].word, 2); const late = A.decide(view(40000, looks), A.STYLES[1])[0]; assert.deepEqual([late.word, late.why.sure], [2, true]);
+});
+test('简笔画法：早先的局和往日的题重放结果一点不变；新开的单人局才用，链接也带着', () => {
+  const out = [], play = m => { m = { ...m }; delete m.look; for (let k = 0; k < M.total(m); k++) { const g = M.open(m, k), v = g.view(0); g.act(0, { type: 'start' }); CASES[v.words[v.target]][0].forEach((p, i) => g.act(0, { type: 'add', ...p }, 3000 * (i + 1))); g.advanceTo(99999); const r = g.view(0); assert.equal(r.looks, null); out.push([r.score.seats.map(s => s.total), r.reasons.map(x => [x.seat, x.to, x.word, x.t])]); } };
+  for (let s = 1; s <= 12; s++) play(M.create({ mode: 'solo', seed: s * 7717, head: [0, 12, 21, 24, 33][s % 5], pace: s % 2 + 1, kit: s % 4 === 0 || undefined })); for (const d of ['20261220', '20261230', '20261231', '20270101']) { assert.equal(M.daily(d).look, undefined); play(M.daily(d)); }
+  assert.equal(require('crypto').createHash('sha1').update(JSON.stringify(out)).digest('hex'), 'a3618867584b99ce9bb0bff4c808ca2c9507a425', '这串是改动前的代码算出来的，不能跟着改');
+  const daily = M.daily(M.LOOK_FROM); assert.equal(daily.look, 1); assert.equal(M.create({ mode: 'duo', seed: 1 }).look, undefined);
+  for (const kit of [undefined, true]) { const m = M.create({ mode: 'solo', seed: 5, head: 12, kit }), old = { ...m }; delete old.look; for (const x of [m, old]) { const d = M.unpackDare(M.packDare(x, [0, 0, 0, 0, 0])), n = M.accept(d); assert.equal(d.error, ''); assert.deepEqual([n.look, n.kit, n.head], [x.look, kit, 12]); const g = M.open(n, 0); assert.equal(!!g.view(1).looks, !!x.look); n.rounds = [g.save()]; assert.ok(M.valid(wire(n))); assert.equal(M.valid({ ...n, look: 2 }), false); } assert.equal(M.redo(old).look, 1); }
+  assert.equal(M.redo(M.daily('20261230')).look, undefined); const d = { ...daily }, g = M.open(d, 0); d.rounds = [g.save()]; assert.ok(M.valid(wire(d))); delete d.look; assert.equal(M.valid(d), false);
+});
+test('画册图：不写说明时每格矮一些，收满 96 幅也排得下', () => {
+  const cells = Array(96).fill({}), a = I17.layout({ lines: [[]], cols: 5, cells, cap: 48 }), b = I17.layout({ lines: [[]], cols: 5, cells }); assert.ok(a.h < b.h && a.h < 4096, a.h); const z = a.at[95]; assert.ok(z.y + a.side + 48 < a.h && z.x + a.side <= a.w);
+});
+test('离线名单：和页面实际用到的文件一致，都在仓库里', () => {
+  const fs = require('fs'), path = require('path'), root = path.join(__dirname, '..'), read = f => fs.readFileSync(path.join(root, f), 'utf8'), src = read('sw.js'), listed = new Function(src.match(/const FILES = [^;]+;/)[0] + 'return FILES')();
+  const used = [...read('index.html').matchAll(/(?:src|href)="([^"]+)"/g)].map(m => m[1]), icons = JSON.parse(read('manifest.webmanifest')).icons.map(i => i.src); assert.deepEqual([...listed].sort(), [...new Set(['./', ...used, ...icons])].sort()); listed.filter(f => f !== './').forEach(f => assert.ok(fs.existsSync(path.join(root, f)), f));
 });

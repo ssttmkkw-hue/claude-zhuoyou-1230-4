@@ -23,7 +23,9 @@ if (JOBS > 1 && !process.env.ONLY && !process.env.QUHUA_CLAIMS) {
 const ROOT = path.resolve(import.meta.dirname, '..'), SUB = '/sub/quhua/';
 const SHOTS = path.join(tmpdir(), 'quhua-shots'); await mkdir(SHOTS, { recursive: true });
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+let down = false; // 装作整个网断了：连后台脚本也连不上
 const server = createServer(async (q, r) => {
+  if (down) return q.socket.destroy();
   const p = decodeURIComponent(new URL(q.url, 'http://x').pathname);
   try {
     if (!p.startsWith(SUB)) throw 0;
@@ -522,6 +524,23 @@ try {
     assert.equal(await js(`document.querySelectorAll('.shelf').length`), 16); await tap('[data-shelf="13"]'); assert.match(await js(`document.querySelector('[data-shelf="13"]').textContent`), /再点一次，放弃单人局/); await layout('画册里确认放弃', true); await tap('[data-shelf="13"]'); assert.match(await text(), /这一轮：工具箱/); await layout('去画缺的', true);
     await draw(); await toResult(); assert.equal(await js(`!!document.querySelector('#collected')`), false, '空画不收'); assert.equal(JSON.parse(await js(`localStorage.getItem('quhua.album')`)).length, 1);
     for (const [w, h] of [[390, 844], [430, 932]]) { await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await open('?g=' + w, true); await tap('#album'); await layout(w + '画册', true); await shot(w + '-113画册'); }
+  });
+  await step('画册图：存成一张，按词组排好，写明收了几个', async () => {
+    const list = W.GROUPS.flatMap((g, i) => g.words.map((w, j) => ({ g: g.id, w: w.name, p: M.packPics([A.toPieces(w.protos[0])]), s: (i + j) % 3 ? 1 : 0 })));
+    for (const [n, all] of [[1, list.slice(0, 1)], [96, list]]) {
+      await open('?', false); await js(`localStorage.setItem('quhua.album',${JSON.stringify(JSON.stringify(all))})`); await js(`localStorage.setItem('quhua.seen','1')`); await open('?p=' + n, true); await tap('#album'); await layout('画册' + n, true); await tap('#album-poster'); await sleep(200); await layout('画册图', true);
+      const r = await js(`(()=>{const i=document.querySelector('.poster');return [i.naturalWidth,i.alt,i.src]})()`); assert.equal(r[0], 750); assert.match(r[1], new RegExp(`^画册图：我的画册 ${n}/96。`)); assert.equal(r[1].split('；').length, n); writeFileSync(path.join(SHOTS, `画册图-${n}.png`), Buffer.from(r[2].split(',')[1], 'base64')); await shot(`320-114画册图${n}`);
+      await tap('#posterbox [data-close]'); assert.equal(await js(`document.querySelector('#posterbox').open`), false); assert.equal(await js(`document.querySelector('#albumbox').open`), true);
+    }
+  });
+  await step('简笔画法：机器怎么看里标明哪些是简笔', async () => {
+    await open('?seed=7&group=0'); await tap('#go'); await draw(); await tap('[data-tool=rect]'); await tapCell(2.5, 2.5); await toResult(); await tap('[data-why="0"]'); await layout('简笔依据', true); const r = await js(`[document.querySelector('#why').innerText,[...document.querySelectorAll('#why figcaption')].filter(f=>f.textContent==='简笔').length]`); assert.match(r[0], /标着“简笔”的/); assert.ok(r[1] >= 1); await js(`document.querySelector('#why figcaption').scrollIntoView({block:'center'})`); await shot('320-115简笔画法');
+  });
+  await step('整个网断了：打开过一次就能再打开，能玩完一轮；有网时拿的是最新的', async () => {
+    await open('?seed=7&group=0'); await js(`navigator.serviceWorker.ready.then(()=>1)`); for (let i = 0; i < 100 && !await js(`!!navigator.serviceWorker.controller`); i++) await sleep(50);
+    const kept = await js(`caches.open('quhua-1').then(c=>c.keys()).then(k=>k.length)`); assert.equal(kept, 24);
+    down = true; server.closeAllConnections(); try { await cdp('Network.clearBrowserCache'); await open('?seed=8&group=0', true); await tap('#go'); await draw(); await tap('[data-tool=tri]'); await tapCell(2.5, 2.5); await toResult(); assert.match(await text(), /甲画的是/); } finally { down = false; }
+    await js(`caches.open('quhua-1').then(c=>c.put(new URL('css/style.css',location.href).href,new Response('旧的',{headers:{'content-type':'text/css'}})))`); await open('?seed=9&group=0', true); assert.ok(await js(`document.styleSheets[0].cssRules.length`) > 50, '不该拿存着的旧文件'); await sleep(200); assert.notEqual(await js(`caches.open('quhua-1').then(c=>c.match(new URL('css/style.css',location.href).href)).then(r=>r.text())`), '旧的');
   });
   await step('横屏：停表并请人竖过来，竖回来点继续才走；键盘 Shift 加方向键细移', async () => {
     const size = (w, h) => cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true });
