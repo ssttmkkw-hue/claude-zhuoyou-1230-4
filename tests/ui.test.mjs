@@ -34,12 +34,15 @@ ws.onmessage = e => {
   else if (m.method === 'Network.requestWillBeSent') requests.push(m.params.request.url);
 };
 let session;
-const cdp = (method, params = {}) => new Promise((a, b) => { wait.set(++n, [a, b]); ws.send(JSON.stringify({ id: n, method, params, sessionId: session })); });
+let gone = ''; chrome.on('exit', (code, sig) => { gone = `（退出码 ${code}，信号 ${sig}）`; });
+const lost = () => new Error('浏览器已退出' + gone + '，测试中断，不是用例失败');
+ws.onclose = async () => { await new Promise(r => setTimeout(r, 200)); for (const [, bad] of wait.values()) bad(lost()); wait.clear(); };
+const cdp = (method, params = {}) => new Promise((a, b) => { if (ws.readyState !== 1) return b(lost()); wait.set(++n, [a, b]); ws.send(JSON.stringify({ id: n, method, params, sessionId: session })); });
 const { targetId } = await cdp('Target.createTarget', { url: 'about:blank' });
 session = (await cdp('Target.attachToTarget', { targetId, flatten: true })).sessionId;
 for (const d of ['Page', 'Runtime', 'Log', 'Network']) await cdp(d + '.enable');
 await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
-// 测试用：可把页面的单调时钟往前拨。每次少于 1 秒，避免被逻辑钟当成冻结。
+// 测试用：可把页面的单调时钟往前拨。每步半秒，给卡顿留余量；仍超过 1 秒时与逻辑钟一样只计 1 秒。
 await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{const p=performance.now.bind(performance);window.__skew=0;performance.now=()=>p()+window.__skew}` });
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -53,7 +56,7 @@ const tapCell = async (x, y) => tapXY(...await cell(x, y));
 const count = () => js(`document.querySelectorAll('#ink path').length`);
 const d0 = () => js(`document.querySelector('#ink').innerHTML`);
 const hold = async (s, ms) => { await touch('touchStart', ...await mid(s)); await sleep(ms); await touch('touchEnd'); await sleep(60); };
-const skip = ms => js(`(async()=>{let left=${ms};while(left>0&&document.querySelector('#board')){const t=performance.now();__skew+=Math.max(0,Math.min(left,800)-115);await new Promise(r=>setTimeout(r,115));left-=performance.now()-t}})()`);
+const skip = ms => js(`(async()=>{let left=${ms};while(left>0&&document.querySelector('#board')){const t=performance.now();__skew+=Math.max(0,Math.min(left,500)-115);await new Promise(r=>setTimeout(r,115));left-=Math.min(performance.now()-t,1000)}})()`);
 const draw = async () => { await tap('#draw'); await skip(3000); };
 const time = () => js(`+document.querySelector('.time').textContent`);
 const setHidden = v => js(`Object.defineProperty(document,'hidden',{configurable:true,value:${v}});document.dispatchEvent(new Event('visibilitychange'))`);
@@ -67,7 +70,7 @@ const layout = async (label, scroll) => {
     return {bad,wide:document.documentElement.scrollWidth>W,tall:document.documentElement.scrollHeight>H}})()`);
   assert.deepEqual(r, { bad: [], wide: false, tall: false }, label);
 };
-let passed = 0; const step = async (name, f) => { try { await f(); passed++; console.log('✓', name); } catch (e) { await shot('失败'); console.error('✗', name); throw e; } };
+let passed = 0; const step = async (name, f) => { try { await f(); passed++; console.log('✓', name); } catch (e) { await shot('失败').catch(() => {}); console.error('✗', name); throw e; } };
 
 try {
   for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
@@ -122,8 +125,22 @@ try {
       const cards = await js(`[...document.querySelectorAll('.result')].map(c=>({t:c.querySelector('.total').textContent,i:[...c.querySelectorAll('.ledger b')].map(b=>b.textContent)}))`), num = x => +x.replace('−', '-');
       assert.equal(cards.length, 3); for (const c of cards) assert.equal(num(c.t), c.i.reduce((n, x) => n + num(x), 0), '界面总分等于流水之和');
     });
+    await step(at + '机器依据面板：两台机器的说法、画法对照，可关闭', async () => {
+      for (const s of [0, 1]) {
+        await tap(`[data-why="${s}"]`); const t = await js(`document.querySelector('#why').innerText`);
+        assert.match(t, s ? /机器怎么看甲的画/ : /机器怎么看你的画/); assert.match(t, /乙.*猜/); assert.equal(await js(`document.querySelectorAll('#why .because').length`), s ? 1 : 2); assert.equal(await js(`document.querySelectorAll('#why .proto').length`), 2);
+        await layout('依据', true); if (!s) await shot(`${w}-6依据`); await tap('#why [data-close]'); assert.equal(await js(`!!document.querySelector('dialog[open]')`), false);
+      }
+    });
     await step(at + '同题重开', async () => { await tap('#again'); assert.match(await text(), /院子内外/); await draw(); assert.equal(await count(), 0); await tap('#quit'); assert.match(await text(), /抢画快猜/); });
   }
+  await step('误判可解释：画风筝先放两个三角一条线，机器猜成大树并说明', async () => {
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await open('?seed=8&group=0'); await tap('#go'); assert.match(await text(), /风筝/); await draw();
+    for (const [s, y] of [['tri', 1.5], ['tri', 3.5], ['line', 2.5]]) { await tap(`[data-tool=${s}]`); await tapCell(2.5, y); }
+    assert.equal(await count(), 3); await toResult(); await tap('[data-why="0"]');
+    const t = await js(`document.querySelector('#why').innerText`); assert.match(t, /甲猜 2 大树，猜错|甲 猜 2 大树，猜错/); assert.match(t, /看到 3 件图元/); assert.match(t, /机器认识的风筝/); await shot('390-8误判依据'); await tap('#why [data-close]');
+  });
   await step('键盘：画板落笔、选中、删除，按住回车收笔', async () => {
     await open('?seed=3&group=1'); await tap('#go'); await draw();
     const key = async (key, ms = 0) => { const o = { key, code: key, windowsVirtualKeyCode: { Enter: 13, ArrowRight: 39, Delete: 46 }[key] }; await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...o, ...(key === 'Enter' ? { text: '\r' } : {}) }); await sleep(ms); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...o }); await sleep(40); };
@@ -164,7 +181,7 @@ try {
   await step('控制台无错误，只请求本站资源', async () => { assert.deepEqual(errors, []); assert.deepEqual(requests.filter(u => !u.startsWith(BASE) && !u.startsWith('data:') && u !== 'about:blank'), []); });
   // 原型一览，供人工看图
   await cdp('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
-  await cdp('Emulation.setDeviceMetricsOverride', { width: 780, height: 330, deviceScaleFactor: 1.5, mobile: false });
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 780, height: 640, deviceScaleFactor: 1.5, mobile: false });
   await js(`document.body.innerHTML='<div style="display:grid;grid-template-columns:repeat(6,120px);gap:8px;padding:8px">'+QH.words.GROUPS.flatMap(g=>g.words.flatMap(w=>w.protos.map(ps=>'<div><svg style="background:#fff" viewBox="0 0 6 6">'+ps.map(([shape,x,y,size,rot])=>'<path class="ink fill" style="fill-opacity:0" d="'+QH.shapes.pathOf(QH.shapes.clamp({shape,x,y,size,rot}))+'"/>').join('')+'</svg>'+w.name+'</div>'))).join('')+'</div>'`);
   await shot('原型一览');
   console.log(`\n${passed} 项通过，截图在 ${SHOTS}`);

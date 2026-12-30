@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const { shapes: S, game: G, words: W, clock: K } = window.QH;
+  const { shapes: S, game: G, words: W, clock: K, ai: A } = window.QH;
   const app = document.getElementById('app'), live = document.getElementById('live');
   const SEAT = [{ name: '你', mark: '●' }, { name: '甲', mark: '▲' }, { name: '乙', mark: '■' }];
   const HOLD_MS = 700, TICK = 100;
@@ -24,8 +24,8 @@
     const demo = [['rect', 2.6, 4.2, 4, 0], ['tri', 2.6, 1.8, 4, 0], ['circle', 5, 1, 1, 0]].map(([shape, x, y, size, rot]) => ({ shape, x, y, size, rot }));
     page(`<section class="page"><h1>抢画快猜</h1>
       <svg class="hero c0" viewBox="0 0 6 6" aria-hidden="true">${inks(demo)}</svg>
-      <ol class="rules"><li>领一个词，45 秒内用图元拼出来。甲和乙同时在画。</li><li>随时点开他们的画来猜。每幅先猜中得 2 分，后猜中得 1 分，没发出的分由画者扣。</li><li>最先收笔且画被猜中，加 1 分；独自错得最多，反扣 1 分。</li></ol>
-      <div class="foot"><p class="note">目前每次玩一轮。甲乙还不会猜词，所以你的画固定扣 3 分。</p><button class="main" id="go">开始</button></div></section>`);
+      <ol class="rules"><li>领一个词，45 秒内用图元拼出来。甲和乙同时在画。</li><li>随时点开他们的画来猜。每幅先猜中得 2 分，后猜中得 1 分，没发出的分由画者扣。</li><li>甲急，有六成像就猜；乙稳，要七成半。最后 6 秒两人都会猜最像的。</li><li>最先收笔且画被猜中，加 1 分；独自错得最多，反扣 1 分。</li></ol>
+      <div class="foot"><p class="note">目前每次玩一轮。甲乙只看得见画上的图元，和你一样要靠猜。</p><button class="main" id="go">开始</button></div></section>`);
     document.getElementById('go').onclick = () => {
       const s = params.get('seed'), g = params.get('group');
       deal(s !== null && /^\d+$/.test(s) ? +s : newSeed(), g !== null && W.GROUPS[g] ? +g : undefined);
@@ -69,7 +69,7 @@
     const me = v => v.boards[0].pieces;
     function hintText() {
       if (warn) return warn;
-      if (locked) return '等甲和乙画完，或等时间到';
+      if (locked) return '等甲和乙画完、猜完，或等时间到';
       if (game.phase === 'count') return '准备开画';
       if (tool === 'move') return '点一格，把选中的图元移过去';
       if (tool) return `点一格放下${S.SHAPES[tool].name}，再点一次工具可取消`;
@@ -301,16 +301,40 @@
     if (it.kind === 'left') return ['没人猜中' + whose + '的画', '只有一人猜中' + whose + '的画', '两人都猜中' + whose + '的画'][it.caught];
     return `${secs(it.t)} 秒最先收笔` + { paid: '', unseen: '，但画没人猜中', worst: '，但独自错得最多' }[it.why];
   }
+  const pct = x => Math.round(x * 100) + '%';
+  /* 机器猜词的依据：当时看到的画、两个最像的词、是否够门槛，以及机器认识的画法。 */
+  function explain(v, seat) {
+    const box = document.getElementById('why'), whose = seat ? SEAT[seat].name : '你', answer = v.answers[seat], ps = v.boards[seat].pieces;
+    const word = w => `${w + 1} ${esc(v.words[w])}`;
+    const cards = [1, 2].filter(s => s !== seat).map(s => {
+      const g = v.reasons.find(r => r.seat === s && r.to === seat), st = A.STYLES[s], head = `<h3 class="c${s}">${SEAT[s].mark} ${SEAT[s].name}`;
+      if (!g) return `<article class="because">${head}没有猜</h3><p>${ps.length ? '收盘前没等到能猜的时机。' : '画板是空的，没有可看的图元。'}</p></article>`;
+      const { top, next, sure, pieces } = g.why, need = `要够 ${pct(st.min)}，还要领先 ${Math.round(st.lead * 100)} 个百分点`;
+      return `<article class="because">${head}猜 ${word(g.word)}，${g.word === answer ? '猜中' : '猜错'}</h3>
+        <div class="seen">${picture(pieces, seat)}<div><p>${secs(g.t)} 秒看到 ${pieces.length} 件图元</p><p><b>${esc(v.words[top.word])} ${pct(top.score)}</b>${next ? `，其次${esc(v.words[next.word])} ${pct(next.score)}` : ''}</p><p>图元像 ${pct(top.shape)}，位置关系像 ${pct(top.rel)}</p></div></div>
+        <p class="note">${sure ? `${SEAT[s].name}${need}，这时已经够了。` : `没到${SEAT[s].name}的门槛（${need}），但已是最后 6 秒，就猜最像的。`}</p></article>`;
+    }).join('');
+    const end = ps.length ? A.rank(v.groupName, ps) : null, own = end && end.find(r => r.word === answer);
+    const verdict = !end ? '' : end[0].word === answer ? `画到最后，它最像${esc(v.words[answer])}，${pct(own.score)}。` : `画到最后，它像${esc(v.words[end[0].word])} ${pct(end[0].score)}，像${esc(v.words[answer])} ${pct(own.score)}。`;
+    const protos = W.GROUPS.find(g => g.name === v.groupName).words[answer].protos;
+    box.innerHTML = `<div class="sheet"><header><h2 id="why-title">机器怎么看${whose}的画</h2><button data-close>返回</button></header>${cards}
+      <h3>机器认识的${esc(v.words[answer])}</h3><p>${verdict}机器只数图元、看上下、对正和重叠，不看大小、角度和左右朝向。</p>
+      <div class="two">${protos.map((p, i) => `<svg class="proto" viewBox="-.15 -.15 6.3 6.3" role="img" aria-label="第 ${i + 1} 种画法，${describe(A.toPieces(p))}">${inks(A.toPieces(p))}</svg>`).join('')}</div></div>`;
+    box.querySelector('[data-close]').onclick = () => box.close();
+    box.onclick = e => { if (e.target === box) box.close(); };
+    box.showModal(); box.scrollTop = 0;
+  }
   function result(game) {
     const v = game.view(0), total = s => v.score.seats[s].total;
     page(`<section class="page"><h2 tabindex="-1">${v.timeUp ? '时间到' : '都收笔了'}，你这轮 ${signed(total(0))} 分</h2>
       <div class="results">${[0, 1, 2].map(s => `<article class="result c${s}">${picture(v.boards[s].pieces, s)}<div>${SEAT[s].mark} ${SEAT[s].name}画的是<strong>${v.answers[s] + 1} ${esc(v.words[v.answers[s]])}</strong></div><b class="total" aria-label="合计 ${signed(total(s))} 分">${signed(total(s))}</b>
-        <ul class="ledger">${v.score.seats[s].items.map(i => `<li><span>${reason(i, s, v)}</span><b>${signed(i.delta)}</b></li>`).join('')}</ul></article>`).join('')}</div>
-      <p class="note">甲乙还不会猜词，所以没人能猜中你的画。同一时刻的动作，本轮按${v.order.map(s => SEAT[s].name).join('、')}的顺序裁决。</p>
-      <div class="foot"><button class="main" id="next">换一组词</button><button id="again">同一题再画一次</button></div></section>`);
+        <ul class="ledger">${v.score.seats[s].items.map(i => `<li><span>${reason(i, s, v)}</span><b>${signed(i.delta)}</b></li>`).join('')}</ul><button class="why" data-why="${s}">机器怎么看${s ? SEAT[s].name : '你'}的画</button></article>`).join('')}</div>
+      <p class="note">同一时刻的动作，本轮按${v.order.map(s => SEAT[s].name).join('、')}的顺序裁决。</p>
+      <div class="foot"><button class="main" id="next">换一组词</button><button id="again">同一题再画一次</button></div></section><dialog id="why" aria-labelledby="why-title"></dialog>`);
     app.querySelector('h2').focus({ preventScroll: true });
     const shownAt = performance.now(); // 截止时手指可能还在点工具，先忽略片刻，免得误触翻页
     const guard = f => () => { if (performance.now() - shownAt > 500) f(); };
+    app.querySelectorAll('[data-why]').forEach(b => { b.onclick = guard(() => explain(v, +b.dataset.why)); });
     document.getElementById('next').onclick = guard(() => deal(newSeed(), (game.groupIndex + 1) % W.GROUPS.length, game.round + 1));
     document.getElementById('again').onclick = guard(() => deal(game.seed, game.groupIndex, game.round));
   }

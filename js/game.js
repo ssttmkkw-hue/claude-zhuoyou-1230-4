@@ -6,8 +6,9 @@
   const S = root.QH && root.QH.shapes || require('./shapes.js');
   const W = root.QH && root.QH.words || require('./words.js');
   const C = root.QH && root.QH.score || require('./score.js');
+  const AI = root.QH && root.QH.ai || require('./ai.js');
   const SEATS = [0, 1, 2];
-  const LIMIT = 45000, COUNTDOWN = 3000, DRAW_EVERY = 4000;
+  const LIMIT = 45000, COUNTDOWN = 3000, DRAW_EVERY = 4000, SCAN_EVERY = 3000;
 
   function rng(seed) { // mulberry32
     let a = seed >>> 0;
@@ -27,10 +28,10 @@
   function createGame(opts) {
     const seed = opts.seed >>> 0, rand = rng(seed);
     const group = W.GROUPS[opts.group === undefined ? Math.floor(rand() * W.GROUPS.length) : opts.group];
-    const targets = shuffled([0, 1, 2, 3, 4, 5], rand).slice(0, 3);
+    const dealt = shuffled([0, 1, 2, 3, 4, 5], rand).slice(0, 3), targets = opts.targets || dealt; // 指定词号只用于固定局面
     const round = opts.round || 0, order = SEATS.map(i => (i + round) % 3); // 同刻裁决顺序，每轮轮转
     const machines = opts.machines || [1, 2];
-    let phase = 'preview', seq = 0, now = -COUNTDOWN, drawAt = DRAW_EVERY, timeUp = false, score = null;
+    let phase = 'preview', seq = 0, now = -COUNTDOWN, drawAt = DRAW_EVERY, scanAt = SCAN_EVERY, timeUp = false, score = null;
     const guesses = [], finishes = [], log = [];
     const seats = SEATS.map(i => ({ target: targets[i], pieces: [], history: [], nextId: 1, guesses: {}, locked: false }));
     const plans = SEATS.map(i => { // 仅画者执行用，不进入任何视图
@@ -75,7 +76,7 @@
       if (a.type === 'guess') {
         const bad = checkGuess(seat, a.to, a.word);
         if (bad) return no(bad);
-        me.guesses[a.to] = a.word; guesses.push({ seat, to: a.to, word: a.word, t: now }); return record(seat, a);
+        me.guesses[a.to] = a.word; guesses.push({ seat, to: a.to, word: a.word, t: now, why: a.why }); return record(seat, a);
       }
       if (a.type === 'finish') {
         me.locked = true; finishes.push({ seat, t: now }); record(seat, a);
@@ -116,23 +117,29 @@
       return { ok: true, id };
     }
 
-    /* 机器画者添下一件，画完即收笔。猜词在第 3 轮接入，届时改为猜完且画完才收笔。 */
-    function machineStep(seat) {
-      if (seats[seat].locked) return;
+    /* 机器添下一件。 */
+    function machineDraw(seat) {
+      if (!plans[seat].length) return;
       const [shape, x, y, size, rot] = plans[seat].shift();
       act(seat, { type: 'add', shape, x, y, size, rot });
-      if (!plans[seat].length) act(seat, { type: 'finish' });
     }
+    /* 机器看图猜词，只交给它本席的视图。 */
+    function machineScan(seat) {
+      for (const g of AI.decide(view(seat), AI.STYLES[seat] || AI.STYLES[1])) act(seat, { type: 'guess', ...g });
+    }
+    const machineDone = seat => !seats[seat].locked && !plans[seat].length && Object.keys(seats[seat].guesses).length === 2;
     function advanceTo(t) {
       if (!(t > now) || phase === 'preview' || phase === 'reveal') return;
       if (phase === 'count' && t >= 0) { now = 0; phase = 'play'; seq++; }
       while (phase === 'play') {
-        const next = Math.min(drawAt, LIMIT);
+        const next = Math.min(drawAt, scanAt, LIMIT);
         if (next > t) break;
         now = next;
         if (now === LIMIT) { seal(true); break; } // 截止时刻本身已不接受任何动作
-        drawAt += DRAW_EVERY;
-        for (const seat of order) if (machines.includes(seat)) machineStep(seat);
+        const bots = order.filter(seat => machines.includes(seat)); // 同一时刻先都落笔，再都看图，最后收笔
+        if (now === drawAt) { drawAt += DRAW_EVERY; bots.forEach(machineDraw); }
+        if (now === scanAt) { scanAt += SCAN_EVERY; bots.forEach(machineScan); }
+        for (const seat of bots) if (machineDone(seat)) act(seat, { type: 'finish' });
       }
       if (phase !== 'reveal') now = t;
     }
@@ -144,12 +151,13 @@
         canUndo: seats[seat].history.length > 0,
         boards: seats.map(s => ({ pieces: s.pieces, locked: s.locked })),
         bonus: C.firstFinisher(finishes, order), // 谁先收笔是公开信息
-        answers: open ? targets : null, score, timeUp
+        answers: open ? targets : null, score, timeUp,
+        reasons: open ? guesses.filter(g => g.why) : null // 机器每次猜词的依据
       }));
     }
     return { act, advanceTo, view, checkGuess, log: () => JSON.parse(JSON.stringify(log)), get phase() { return phase; }, get seq() { return seq; }, seed, round, groupIndex: W.GROUPS.indexOf(group) };
   }
-  const api = { createGame, rng, LIMIT, COUNTDOWN, DRAW_EVERY };
+  const api = { createGame, rng, LIMIT, COUNTDOWN, DRAW_EVERY, SCAN_EVERY };
   root.QH = Object.assign(root.QH || {}, { game: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

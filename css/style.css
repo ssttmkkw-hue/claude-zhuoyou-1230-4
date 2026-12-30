@@ -42,6 +42,14 @@ svg{display:block}
 .ledger b{font-variant-numeric:tabular-nums}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 
+/* 机器猜词依据 */
+.why{grid-column:1/-1}
+.sheet h3{margin:0;font-size:17px}
+.because{background:var(--paper);border-radius:10px;padding:8px 10px;display:grid;gap:6px}
+.seen{display:grid;grid-template-columns:84px 1fr;gap:12px;align-items:center;font-size:15px}
+.seen svg{width:84px;height:84px;border:1px solid var(--rule);border-radius:6px}
+.proto{width:100%;max-width:150px;justify-self:center;background:var(--paper);border-radius:8px}
+
 /* 作画台 */
 .play{height:100%;display:flex;flex-direction:column;gap:4px}
 .top{display:flex;align-items:center;gap:6px;min-height:44px}
