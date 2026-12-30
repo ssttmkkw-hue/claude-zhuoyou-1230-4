@@ -336,4 +336,24 @@ dialog::backdrop{background:#17263aa6}
   .guess .big{width:min(100%,max(160px,100dvh - 330px))}
   .guess[data-riddle] .big{width:min(100%,max(140px,100dvh - 348px))}
 }
+/* 画册之最和单幅大图 */
+.tops b{position:static;display:block;background:none;color:inherit;font-size:14px;line-height:1.3}.stamp small{display:block;font-size:13px;color:var(--soft)}
+.facts{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+
+/* 看图连猜 */
+.dashkey{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;flex:none}.dashkey b{font-size:18px}.dashkey small{font-size:14px;color:var(--soft)}
+.hearts{font-size:22px;color:#a01818;letter-spacing:2px}.hearts i{font-style:normal}#score{font-size:24px;font-variant-numeric:tabular-nums}
+.fuse{height:8px;flex:none;border-radius:4px;background:var(--paper);overflow:hidden}.fuse i{display:block;height:100%;background:var(--ink);transform-origin:left}.fuse .late,.fuse i.late{background:#a01818}
+.rush #tip{text-align:center;min-height:1.45em;font-size:17px}.rush #tip.yes{color:var(--s2);font-weight:700}.rush #tip.no{color:#a01818;font-weight:700}
+.guess.rush .big{width:min(100%,max(140px,100dvh - 356px),380px)}.veil{display:grid;place-items:center;color:var(--soft)}
+.rush .pick{background:var(--paper);color:var(--ink);border-color:var(--ink)}.rush .pick.right{background:var(--s2);border-color:var(--s2);color:#fff}.rush .pick.wrong{text-decoration:line-through;border-color:#a01818;color:#a01818}
+.rush #on.idle{visibility:hidden}
+.tally b{font-size:64px;line-height:1;font-weight:900;font-variant-numeric:tabular-nums}
+@media (max-height:567px){.guess.rush .big{width:min(100%,max(140px,100dvh - 308px))}}
+@media (min-width:900px) and (min-height:600px){.guess.rush .big{width:min(100%,calc(100dvh - 130px))}.rush>.fuse{grid-column:1/-1}.rush #tip,.rush .picks,.rush #on{grid-column:2}.rush #on{align-self:start}}
+
+/* 庆祝 */
+.burst{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:9}
+.burst svg{position:absolute;left:50%;top:50%;width:30px;margin:-15px;opacity:0;animation:fly 1.2s cubic-bezier(.15,.7,.4,1) var(--d) both}
+@keyframes fly{0%{transform:none;opacity:1}60%{opacity:1}100%{transform:translate(var(--x),calc(var(--y) + 26vh)) rotate(var(--r));opacity:0}}
 @media (prefers-reduced-motion:reduce){.spark,.combo,.face.good{animation:none!important}.finish.hold i{transition-timing-function:steps(4)}}

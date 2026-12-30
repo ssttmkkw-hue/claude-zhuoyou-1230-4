@@ -698,11 +698,11 @@ test('备份：原样带走、只增不减、坏的丢开；同一份合两次�
   const r = P18.read('看这个 ' + P18.pack(more, '20261231') + ' 完'); assert.deepEqual([r.error, r.day], ['', '20261231']); assert.deepEqual(r.data, P18.clean(more));
   const { data, news } = P18.merge(mine, r.data); assert.deepEqual(data.album, [at(0, 1), at(1, 1, 1), at(2, 0)]); assert.deepEqual(data.daily.days, { 20261229: 1, 20261230: s1, 20261231: s2 }); assert.deepEqual(data.daily.late, {}); assert.ok(Y18.gameOf(data.daily, '20261230'));
   assert.deepEqual([data.best['0x1'].score, data.best['12x1'].score, data.best['21x2k'].score], [6, 8, -3]); assert.deepEqual(data.book, [lesson(4, 0), lesson(3, 0), lesson(3, 1)]); assert.deepEqual([data.bank, data.names[0]], ['一 二', '小明']); assert.ok(data.match);
-  assert.deepEqual(news, { album: 1, better: 1, best: 2, book: 1, days: 2, games: 2, bank: 1, names: 1, match: 1 }); assert.equal(P18.tell(news).length, 8); assert.deepEqual(P18.tell(P18.merge(data, more).news), []); assert.deepEqual(P18.merge(data, more).data, data);
+  assert.deepEqual(news, { album: 1, better: 1, best: 2, book: 1, days: 2, games: 2, bank: 1, names: 1, match: 1, dash: 0 }); assert.equal(P18.tell(news).length, 8); assert.deepEqual(P18.tell(P18.merge(data, more).news), []); assert.deepEqual(P18.merge(data, more).data, data);
   const brief = P18.read(P18.pack(more, '20261231', true)).data; assert.deepEqual(brief.daily.games, {}); const later = P18.merge(P18.merge(mine, brief).data, more); assert.ok(Y18.gameOf(later.data.daily, '20261231'), '先合文字版，再合文件能补回画'); assert.match(P18.tell(later.news).join(), /补回 2 天的画/);
   const kept = P18.merge(data, { ...more, bank: '别的', names: ['小红'], match: d1 }).data; assert.deepEqual([kept.bank, kept.names[0], kept.match.daily], ['一 二', '小明', '20261231']);
   for (const [t, why] of [['', /不是/], ['{"a":1}', /不是/], ['null', /不是/], [P18.pack(more, '20261231').slice(0, -9), /不完整/], ['{"app":"quhua","v":9}', /版本/]]) assert.match(P18.read(t).error, why, t);
-  const junk = P18.read(JSON.stringify({ app: 'quhua', v: 1, day: '<b>', album: [{ g: 'yard', w: '<img>', p: pic(0) }], daily: { days: { x: 1, 20261230: '9' } }, best: { '0x1': { score: 999 }, '<b>': { score: 1 }, '5x1': { score: 1 } }, book: 3, bank: {}, names: [{}, 'a b c d e'], match: { v: 2 } })); assert.deepEqual(junk, { data: { album: [], daily: { days: {}, late: {}, games: {} }, best: {}, book: [], bank: '', names: ['', 'abcd'], match: null }, day: '', error: '' });
+  const junk = P18.read(JSON.stringify({ app: 'quhua', v: 1, day: '<b>', album: [{ g: 'yard', w: '<img>', p: pic(0) }], daily: { days: { x: 1, 20261230: '9' } }, best: { '0x1': { score: 999 }, '<b>': { score: 1 }, '5x1': { score: 1 } }, book: 3, bank: {}, names: [{}, 'a b c d e'], match: { v: 2 } })); assert.deepEqual(junk, { data: { album: [], daily: { days: {}, late: {}, games: {} }, best: {}, book: [], bank: '', names: ['', 'abcd'], match: null, dash: null }, day: '', error: '' });
 });
 
 /* ---- 第 19 轮：一条链接几幅画谜、接着猜 ---- */
@@ -778,4 +778,45 @@ test('秒懂不能靠刷新：回放看到过第几步，存档带着，退回�
 test('甲和乙的话：猜中、猜错、没猜、白纸各说各的，同一局面说的一样', () => {
   const g = G.createGame({ seed: 7, group: 0 }); g.act(0, { type: 'start' }); g.advanceTo(G.LIMIT); const t = H19.talk(g.view(0)); assert.deepEqual(t.map(x => [x.seat, x.mood]), [[1, 'calm'], [2, 'calm']]); assert.deepEqual(t, H19.talk(g.view(0)));
   const h = G.createGame({ seed: 7, group: 0 }); h.act(0, { type: 'start' }); h.advanceTo(0); for (const p of A.toPieces(W.GROUPS[0].words[h.view(0).target].protos[0])) h.act(0, { type: 'add', shape: p.shape, x: p.x, y: p.y, size: p.size, rot: p.rot }, 1000); h.advanceTo(G.LIMIT); assert.deepEqual(H19.talk(h.view(0)).map(x => x.mood), ['good', 'good']);
+});
+
+/* ---- 第 20 轮：看图连猜、画册收藏和之最 ---- */
+const X20 = require('../js/dash.js');
+test('看图连猜：同种子的题一样；九十六题不重复，不连出同一组；越往后越快；画都在画板内，机器也认得', () => {
+  for (const seed of [0, 1, 77, 4294967295]) {
+    const qs = Array.from({ length: 200 }, (_, k) => X20.ask(seed, k)), name = q => q.words[q.answer]; assert.deepEqual(X20.ask(seed, 50), qs[50]);
+    assert.equal(new Set(qs.slice(0, 96).map(name)).size, 96); qs.forEach((q, i) => {
+      if (i) { assert.notEqual(q.group, qs[i - 1].group); assert.ok(q.gap <= qs[i - 1].gap); } assert.ok(q.pieces.length >= 2 && q.limit >= 3000 && q.words.length === 6);
+      for (const p of q.pieces) { const b = S.bbox(p); assert.ok(b.x0 >= -.01 && b.x1 <= 6.01 && b.y0 >= -.01 && b.y1 <= 6.01); }
+      const [a] = A.rank(q.groupName, q.pieces, L.of(q.groupName)); assert.equal(a.word, q.answer); assert.ok(a.score > .85, name(q) + a.score);
+    });
+    assert.ok(qs.slice(0, 8).every(q => q.pieces.length >= 3), '开头不出简笔');
+  }
+  // 发布时的样子：改了出题算法，旧链接就会对不上，要把版本加一
+  assert.deepEqual([0, 1, 9, 20, 40].map(k => { const q = X20.ask(12345, k); return q.words[q.answer] + q.pieces.length; }), ['风筝5', '蜗牛4', '樱桃4', '小猫3', '苹果4']);
+});
+test('看图连猜：没看全猜中两分，看全一分；三次错或超时就结束；到时限的那一刻不算数', () => {
+  const g = X20.create(5), q = k => X20.ask(5, k); assert.equal(g.view(0).pieces.length, 1); assert.equal(g.view(q(0).gap).pieces.length, 2); assert.equal(g.view(0).told, null); assert.ok(!('answer' in g.view(0)));
+  assert.deepEqual([g.guess(9, 0), g.guess(null, 0), g.next()], [null, null, false]); assert.equal(g.guess(q(0).answer, 100).gain, 2); assert.equal(g.view(0).pieces.length, q(0).pieces.length, '答完看全图'); assert.equal(g.guess(0, 200), null); assert.ok(g.next());
+  assert.equal(g.guess(q(1).answer, q(1).limit - 1).gain, 1); g.next(); assert.equal(g.guess(q(2).answer, q(2).limit), null); assert.equal(g.tick(q(2).limit - 1), null); assert.equal(g.tick(q(2).limit).hit, false); assert.deepEqual([g.view(0).lives, g.view(0).chain, g.view(0).top, g.view(0).score], [2, 0, 2, 3]); g.next();
+  for (const k of [3, 4]) { assert.equal(g.guess((q(k).answer + 1) % 6, 9).hit, false); assert.equal(g.view(0).over, k === 4); assert.equal(g.next(), k === 3); }
+  assert.deepEqual(g.view(0).missed.map(m => m.said === null), [true, false, false]); assert.equal(g.view(0).hits, 2);
+});
+test('看图连猜：链接原样读回，坏的不收；最好成绩能随备份搬走，取高的', () => {
+  for (const [s, n] of [[0, 0], [4294967295, 88]]) assert.deepEqual(X20.unpack(X20.pack(s, n)), { seed: s, score: n, error: '' });
+  assert.equal(X20.unpack('#g=1'), null); for (const h of ['#s=', '#s=1.a', '#s=1.zzzzzzz.3', '#s=1.A.3', '#s=1.a.-3', '#s=1.a.3.4']) assert.match(X20.unpack(h).error, /不完整/); assert.match(X20.unpack('#s=2.a.3').error, /版本/);
+  for (const b of [null, {}, { score: 3 }, { score: 3, hits: 9 }, { score: '9', hits: 5 }]) assert.equal(X20.tidy(b), null);
+  const of = (score, hits) => ({ dash: { score, hits } }), m = (a, b) => { const r = P18.merge(a, P18.read(P18.pack(b, '20261231')).data); return [r.data.dash && r.data.dash.score, r.news.dash]; };
+  assert.deepEqual([m({}, of(9, 5)), m(of(9, 5), of(12, 6)), m(of(12, 6), of(9, 5)), m(of(9, 5), {}), m({}, {})], [[9, 1], [12, 1], [12, 0], [9, 0], [null, 0]]);
+});
+test('画册：收藏了的不会被换掉，记下多快被认出，之最不重复', () => {
+  const pic = (w, k = 0) => M.packPics([A.toPieces(W.GROUPS[0].words[w].protos[k])]), at = (w, o) => ({ g: 'yard', w: W.GROUPS[0].words[w].name, p: pic(w), s: 1, ...o }), one = at(0);
+  const pinned = B.pin([one, at(1)], one); assert.deepEqual(pinned, [{ ...one, f: 1 }, at(1)]); assert.deepEqual(B.pin(pinned, one)[0], one); assert.equal(B.add(pinned, [at(0, { p: pic(0, 1) })]).list[0].p, pic(0)); assert.deepEqual(B.tidy(pinned), pinned); assert.deepEqual(B.tidy([at(0, { q: 400, f: 0 })]), [one]);
+  assert.deepEqual(P18.merge({ album: [at(0, { s: 0, f: 1 })] }, { album: [at(0, { p: pic(0, 1) })] }).data.album, [at(0, { s: 0, f: 1 })]);
+  const art = [0, 1, 2].map(w => ({ pieces: A.toPieces(W.GROUPS[0].words[w].protos[0]) })), seat = items => ({ items }), hit = t => ({ kind: 'hit', to: 0, t });
+  assert.equal(B.found('solo', { groupName: '院子内外', limit: 45000, answers: [0, 1, 2], boards: art, score: { seats: [seat([]), seat([hit(18000)]), seat([hit(9000)])] } })[0].q, 20);
+  assert.equal(B.found('party', { groupName: '院子内外', limit: 45000, answer: 1, pieces: art[1].pieces, guesses: [{ word: 0, t: 1 }, { word: 1, t: 45000 / 2 }] })[0].q, 50);
+  const duo = B.found('duo', { groupName: '院子内外', answers: [0, 1], boards: art.slice(0, 2).map(b => b.pieces), guesses: [1, 0], saw: [{ step: 3, of: 4 }, { step: null, of: 4 }] }); assert.deepEqual(duo.map(d => d.q), [undefined, 75]);
+  const odd = M.packPics([[{ id: 1, shape: 'arc', x: 3, y: 3, size: 1, rot: 0 }, ...A.toPieces([['line', 1, 1, 1, 0], ['line', 5, 5, 1, 0], ['line', 1, 5, 1, 0]])].map((p, i) => ({ ...p, id: i + 1 }))]);
+  assert.deepEqual(B.tops([at(0, { q: 30 }), at(1, { q: 10 }), at(2, { p: odd })]).map(t => [t.kind, t.b.w]), [['quick', '大树'], ['odd', '太阳']]); assert.deepEqual(B.tops([at(0, { q: 30 })]), []);
 });
