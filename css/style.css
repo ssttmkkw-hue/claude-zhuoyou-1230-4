@@ -377,3 +377,10 @@ dialog::backdrop{background:#17263aa6}
 .fame{display:grid;gap:2px;min-width:0;padding:6px 0;overflow-wrap:anywhere}.fame small{font-size:14px;color:var(--soft)}
 .kind{display:grid;gap:6px}.kind header{display:flex;justify-content:space-between;align-items:center;gap:8px}.kind h3{margin:0;font-size:20px;overflow-wrap:anywhere}.kind header button{flex:none}
 .crew li>b{flex:none}.crew li>span{text-align:right}
+
+/* 越传越歪 */
+#tale{grid-column:1/-1}.seg.five{grid-template-columns:repeat(5,1fr)}.seg input:disabled+span{opacity:.4}
+.phrase{background:var(--paper);border-radius:10px;padding:14px 12px;font-size:28px;font-weight:800;line-height:1.3;text-align:center;overflow-wrap:anywhere}
+[data-tale]>.big{width:min(100%,max(150px,100dvh - 400px),330px)}
+.hands{list-style:none;margin:0;padding:0;display:grid;gap:14px}.hands li{display:grid;gap:4px;scroll-margin-bottom:80px;outline:none}.hands li[hidden]{display:none}.hands small{font-size:16px;color:var(--soft)}.hands svg{width:min(100%,240px);aspect-ratio:1;justify-self:center;background:var(--paper);border-radius:10px}
+#end{display:grid;gap:10px;scroll-margin-top:8px}#end[hidden],#turning[hidden],#after[hidden]{display:none}
