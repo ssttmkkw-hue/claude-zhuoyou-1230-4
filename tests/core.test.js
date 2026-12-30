@@ -64,7 +64,7 @@ test('揭晓前视图不含他人词号与暗猜，揭晓后才公开', () => {
   const g = started(); const o = g.view(1).target;
   g.act(1, { type: 'guess', to: 2, word: [0, 1, 2, 3, 4, 5].find(i => i !== o) });
   const v = g.view(0);
-  assert.deepEqual(Object.keys(v).sort(), ['answers', 'boards', 'bonus', 'canUndo', 'countdown', 'groupName', 'guesses', 'limit', 'locked', 'now', 'order', 'phase', 'reasons', 'round', 'score', 'seat', 'seq', 'target', 'timeUp', 'words']);
+  assert.deepEqual(Object.keys(v).sort(), ['answers', 'boards', 'bonus', 'canUndo', 'countdown', 'groupName', 'guesses', 'head', 'limit', 'locked', 'now', 'order', 'phase', 'reasons', 'round', 'score', 'seat', 'seq', 'target', 'timeUp', 'words']);
   assert.equal(v.answers, null); assert.equal(v.score, null); assert.equal(v.reasons, null); assert.deepEqual(v.guesses, {});
   for (const b of v.boards) assert.deepEqual(Object.keys(b).sort(), ['locked', 'pieces']);
   g.advanceTo(G.LIMIT); assert.equal(new Set(g.view(0).answers).size, 3);
@@ -309,4 +309,31 @@ test('双人存档：每个阶段都能重放；录制超时也算画完；整�
   const m = M.create({ mode: 'duo', seed: 77 }); let hits = 0;
   for (let k = 0; k < 5; k++) { const x = M.open(m, k); for (const s of [k % 2, 1 - k % 2]) record(x, s); for (const s of [1 - k % 2, k % 2]) assert.ok(x.guess(s, [k, 5 - k, 1].find(w => w !== x.view(s).target)).ok); hits += x.view(0).hits; m.rounds[k] = x.save(); assert.ok(M.valid(wire(m))); }
   assert.deepEqual(M.standings(wire(m)).totals, [hits, hits]);
+});
+
+/* ---- 第 5 轮：真人与机器争抢、让时、多标签页 ---- */
+/* 你和甲在同一看图时刻猜乙；返回两人这一项的得分。 */
+test('真人与机器同刻猜中：按本轮席位顺序分 2 和 1，早 1 毫秒则真人先得', () => {
+  for (const [round, mine] of [[0, 2], [1, 1], [2, 2]]) for (const early of [0, 1]) {
+    const o = { seed: 7, group: 0, round, machines: [1], targets: [5, 3, 0] }, probe = started(o);
+    drawing(probe, 2, house, 500, 100); probe.advanceTo(20000); const at = probe.log().find(l => l.seat === 1 && l.action.type === 'guess').t; assert.equal(at % 3000, 0);
+    const g = started(o); drawing(g, 2, house, 500, 100); guess(g, 0, 2, at - early); g.advanceTo(at);
+    const s = end(g), pts = i => s.seats[i].items.find(x => x.to === 2).delta; assert.deepEqual([pts(0), pts(1)], early ? [2, 1] : [mine, 3 - mine], `第 ${round} 轮，早 ${early}`);
+  }
+});
+test('让时：之前机器只画不猜，之后照常；画的节奏不变，慢速局加倍，存档能重放', () => {
+  for (const head of [24, 33]) for (const pace of [1, 2]) for (let seed = 0; seed < 20; seed++) {
+    const o = { seed, head, pace }, run = x => { const g = started(x); drawing(g, 0, house, 1000, 500); return g; }, g = run(o), plain = run({ seed, pace });
+    g.advanceTo(head * 1000 * pace - 1); assert.ok(g.log().every(l => l.seat === 0 || l.action.type === 'add')); assert.deepEqual(G.restore(o, wire(g.save())).view(0), g.view(0));
+    g.advanceTo(1e6); plain.advanceTo(1e6); const adds = x => x.log().filter(l => l.seat && l.action.type === 'add').map(({ seq, ...l }) => l); assert.deepEqual(adds(g), adds(plain));
+    assert.ok(g.view(0).reasons.every(r => r.t >= head * 1000 * pace)); assert.ok(g.view(0).reasons.some(r => r.t === head * 1000 * pace));
+  }
+  const m = fullSolo(6); delete m.head; assert.ok(M.valid(m), '旧档没有让时字段，仍可续玩'); assert.ok(!M.valid({ ...m, head: 7 }));
+});
+test('多标签页：后写入的一页接手，先前那页拒绝覆盖；重新读取后可以抢回', () => {
+  const box = new Map(), fake = { getItem: k => box.has(k) ? box.get(k) : null, setItem: (k, v) => box.set(k, v), removeItem: k => box.delete(k) };
+  const m = fullSolo(8), a = M.createStore(() => fake), b = M.createStore(() => fake); assert.ok(a.save(m)); assert.ok(a.fresh()); assert.equal(b.fresh(), false);
+  assert.equal(b.save(m), false, '没读过别人的档就不能盖掉'); assert.deepEqual(b.load(), m); assert.ok(b.save(m), '内容相同也算接手'); assert.equal(a.fresh(), false);
+  const kept = box.get(M.KEY); assert.equal(a.save({ ...m, seed: 1 }), false); assert.equal(box.get(M.KEY), kept);
+  assert.deepEqual(a.load(), m); assert.ok(a.save(m)); assert.equal(b.fresh(), false); box.clear(); assert.ok(b.save(m), '存储被清空不算别人接手');
 });

@@ -6,6 +6,8 @@ import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
+import { createRequire } from 'node:module';
+const need = createRequire(import.meta.url), G = need('../js/game.js'), M = need('../js/match.js'), A = need('../js/ai.js'), W = need('../js/words.js');
 
 const ROOT = path.resolve(import.meta.dirname, '..'), SUB = '/sub/quhua/';
 const SHOTS = path.join(tmpdir(), 'quhua-shots'); await mkdir(SHOTS, { recursive: true });
@@ -43,7 +45,7 @@ session = (await cdp('Target.attachToTarget', { targetId, flatten: true })).sess
 for (const d of ['Page', 'Runtime', 'Log', 'Network']) await cdp(d + '.enable');
 await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
 // 测试用：可把页面的单调时钟往前拨。每步半秒，给卡顿留余量；仍超过 1 秒时与逻辑钟一样只计 1 秒。
-await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{const p=performance.now.bind(performance);window.__skew=0;performance.now=()=>p()+window.__skew}` });
+await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{const p=performance.now.bind(performance);window.__skew=0;window.__fix=null;performance.now=()=>window.__fix??p()+window.__skew}` });
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const js = async x => { const r = await cdp('Runtime.evaluate', { expression: x, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description + '\n' + x); return r.result.value; };
@@ -91,7 +93,9 @@ async function duoRound(k, shots) {
   }
   assert.match(await text(), new RegExp(`猜中 ${n} 次，两人各得 ${n} 分`)); await look('揭晓'); await sleep(520); return n;
 }
-let passed = 0; const step = async (name, f) => { try { await f(); passed++; console.log('✓', name); } catch (e) { await shot('失败').catch(() => {}); console.error('✗', name); throw e; } };
+// 只跑部分用例：ONLY=关键字 node tests/ui.test.mjs（后几项彼此独立，可单独跑）
+const ONLY = process.env.ONLY && new RegExp(process.env.ONLY);
+let passed = 0; const step = async (name, f) => { if (ONLY && !ONLY.test(name)) return; const t0 = Date.now(); try { await f(); passed++; console.log('✓', name, ((Date.now() - t0) / 1000).toFixed(1) + 's'); } catch (e) { await shot('失败').catch(() => {}); console.error('✗', name); throw e; } };
 
 try {
   for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
@@ -139,7 +143,8 @@ try {
       for (const [i, s] of ['tri', 'circle', 'line', 'arc', 'rect', 'circle', 'line'].entries()) { await tap(`[data-tool=${s}]`); await tapCell(.5 + i % 6, i < 6 ? .5 : 5.5); }
       assert.equal(await count(), 8); await tap('[data-tool=arc]'); await tapCell(2.5, 2.5); assert.equal(await count(), 8);
       assert.match(await js(`document.querySelector('#hint').textContent`), /最多放 8 件/); await layout('满画'); await shot(`${w}-4作画`);
-      await hold('#finish', 250); assert.equal(await js(`!!document.querySelector('#board')`), true);
+      await hold('#finish', 250); assert.equal(await js(`document.querySelector('#ask').open`), true, '短按先询问'); await layout('收笔确认'); await shot(`${w}-4c收笔确认`); await tap('#ask-no'); assert.equal(await js(`!!document.querySelector('#board')&&!document.querySelector('dialog[open]')&&!document.querySelector('#finish').disabled`), true);
+      { const [fx, fy] = await mid('#finish'); await touch('touchStart', fx, fy); await touch('touchMove', fx, fy + 120); await sleep(800); await touch('touchEnd'); await sleep(80); assert.equal(await js(`!document.querySelector('dialog[open]')&&!document.querySelector('#finish').disabled`), true, '移出即取消，不询问也不收笔'); }
       await hold('#finish', 850); assert.equal(await js(`document.querySelector('#finish').disabled`), true); await layout('收笔后等待'); await shot(`${w}-4b等待`);
       const before = await d0(); await tapCell(2.5, 2.5); await tap('.rival[data-seat="1"]'); assert.equal(await d0(), before); assert.equal(await js(`!!document.querySelector('dialog[open]')`), false, '收笔后不能再猜');
       await tap('#skip'); await sleep(550); assert.match(await text(), /甲画的是/); await layout('揭晓', true); await shot(`${w}-5揭晓`);
@@ -228,6 +233,47 @@ try {
     const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window,'localStorage',{get(){throw new Error('禁用')}})` });
     await open('?seed=7&group=0'); assert.match(await text(), /本局无法续玩/); await tap('#go'); assert.match(await text(), /本局无法续玩/); await draw(); await tap('[data-tool=arc]'); await tapCell(2.5, 2.5); await tap('#quit'); await tap('#resume-match'); await tap('#resume'); assert.equal(await count(), 1); await toResult(); assert.match(await text(), /甲画的是/);
     await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+  });
+  /* 固定局面：在 Node 里用同一套裁判造出存档，写进浏览器再续玩。 */
+  const seedMatch = async m => { await open('?', false); await js(`localStorage.setItem('${M.KEY}',${JSON.stringify(JSON.stringify(m))})`); await open('?', true); await tap('#resume-match'); };
+  const ledger = seat => js(`[...document.querySelectorAll('.result')[${seat}].querySelectorAll('.ledger li')].map(e=>e.innerText.replace(/\\n/g,' '))`);
+  const setup = (seed, wrongs) => { // 照原型画完自己的词，再猜错 wrongs 次，停在 8 秒
+    const m = M.create({ mode: 'solo', seed }), g = M.open(m, 0), v = g.view(0), t = G.createGame(M.optsOf(m, 0)); t.act(0, { type: 'start' }); t.advanceTo(45000); const ans = t.view(0).answers;
+    g.act(0, { type: 'start' }); A.toPieces(W.GROUPS.find(x => x.name === v.groupName).words[ans[0]].protos[0]).forEach((p, i) => assert.ok(g.act(0, { type: 'add', ...p, id: undefined }, 500 + i * 100).ok));
+    const bad = [0, 1, 2, 3, 4, 5].filter(w => !ans.includes(w)); for (let i = 0; i < wrongs; i++) assert.ok(g.act(0, { type: 'guess', to: i + 1, word: bad[i] }, 5000 + i).ok);
+    g.advanceTo(8000); m.rounds[0] = g.save(); return m;
+  };
+  await step('界面案例：最先收笔且画被猜中加 1；独自错得最多反扣 1', async () => {
+    await seedMatch(setup(11, 0)); await tap('#resume'); await toResult(); let l = await ledger(0); assert.match(l.at(-1), /最先收笔.*\+1$/s, l.join('|')); assert.match(await js(`document.querySelector('h2').textContent`), /你这轮 \+1 分/); await shot('390-14奖励');
+    await seedMatch(setup(11, 2)); await tap('#resume'); await toResult(); l = await ledger(0); assert.match(l.at(-1), /独自错得最多.*−1$/s, l.join('|')); assert.match(await js(`document.querySelector('h2').textContent`), /你这轮 −1 分/); await shot('390-15反扣');
+  });
+  await step('界面案例：整局负分与并列第一的总榜', async () => {
+    let m; for (let seed = 1; ; seed++) { assert.ok(seed < 3000); m = M.create({ mode: 'solo', seed }); for (let k = 0; k < 5; k++) { const g = M.open(m, k); g.act(0, { type: 'start' }); g.advanceTo(45000); m.rounds[k] = g.save(); } if (M.standings(m).winners.length === 2) break; }
+    await seedMatch(m); assert.match(await text(), /甲和乙并列第一/); assert.equal(await js(`document.querySelector('.sumrow b').textContent`), '−15'); await layout('并列总榜', true); await shot('390-16负分并列');
+  });
+  const fixClock = async () => js(`window.__fix=performance.now()`), step_ = async ms => { while (ms > 0) { const d = Math.min(ms, 500); await js(`window.__fix+=${d}`); await sleep(130); ms -= d; } };
+  await step('界面截止：44.9 秒按下猜词有效，45.0 秒按下无效', async () => {
+    for (const late of [false, true]) {
+      await open('?seed=7&group=0'); await tap('#go'); await fixClock(); await tap('#draw'); await step_(3000 + 44800); await tap('.rival[data-seat="1"]'); await js(`[...document.querySelectorAll('.pick')].find(b=>b.getAttribute('aria-disabled')==='false').click()`);
+      await js(`window.__fix+=${late ? 200 : 100};document.querySelector('[data-submit]').click()`); // 同一任务内拨钟并提交，定时器插不进来
+      await sleep(60); if (!late) { assert.match(await js(`document.querySelector('.rival[data-seat="1"]').innerText`), /已猜/); await step_(100); } await sleep(150);
+      const l = await ledger(0); assert.match(l[0], late ? /没有猜甲/ : /44\.9 秒猜/); assert.match(await text(), /时间到/);
+    }
+  });
+  await step('让时：看题页说明、前 24 秒甲乙不收笔，重玩时沿用；读屏式点击可收笔', async () => {
+    await open('?seed=7&group=0'); await tap('.seg.three label:nth-child(2)'); await tap('#go'); assert.match(await text(), /前 24 秒，甲和乙只画不猜/); await draw(); for (const [s, y] of [['tri', 1.5], ['rect', 4.5]]) { await tap(`[data-tool=${s}]`); await tapCell(2.5, y); }
+    await skip(19000); assert.ok(!/收笔/.test(await js(`document.querySelector('.rivals').innerText`))); await js(`document.querySelector('#finish').click()`); assert.equal(await js(`document.querySelector('#ask').open`), true, '没有按压、只有点击事件时也能走到确认');
+    await tap('#ask-yes'); assert.match(await js(`document.querySelector('#wait').innerText`), /已收笔/); await tap('#skip'); await sleep(550); await tap('[data-why="1"]'); assert.ok((await js(`document.querySelector('#why').innerText`)).match(/让时到 24 秒为止|没到乙的门槛/)); await tap('#why [data-close]'); await tap('#next'); assert.match(await text(), /前 24 秒/);
+  });
+  await step('两个标签页：后开的接手，先开的停下且不覆盖；可以抢回', async () => {
+    await open('?seed=7&group=0'); await tap('#go'); await draw(); await tap('[data-tool=arc]'); await tapCell(2.5, 2.5); const one = session;
+    const id = (await cdp('Target.createTarget', { url: 'about:blank' })).targetId; const two = (await (async () => { const s = session; session = undefined; try { return await cdp('Target.attachToTarget', { targetId: id, flatten: true }); } finally { session = s; } })()).sessionId;
+    session = two; for (const d of ['Page', 'Runtime']) await cdp(d + '.enable'); await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }); await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{const p=performance.now.bind(performance);window.__skew=0;performance.now=()=>p()+window.__skew}` });
+    await open('?', true); await js(`document.querySelector('#resume-match').click()`); await js(`document.querySelector('#resume').click()`); assert.equal(await count(), 1); await sleep(300);
+    session = one; assert.match(await text(), /另一个页面\s*接着玩了/); await layout('已被接手'); const raw = () => js(`localStorage.getItem('${M.KEY}')`);
+    session = two; await js(`document.querySelector('[data-tool=circle]').click()`); await js(`document.querySelector('#board').focus()`); await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }); await sleep(100); assert.equal(await count(), 2); assert.equal(JSON.parse(await raw()).rounds[0].acts.length, 3);
+    session = one; await cdp('Page.bringToFront'); await shot('390-17被接手'); await sleep(550); await js(`document.querySelector('#here').click()`); await js(`document.querySelector('#resume').click()`); assert.equal(await count(), 2, '抢回时带着那边的新进度'); await sleep(300);
+    session = two; assert.match(await text(), /另一个页面/); session = one; await cdp('Target.closeTarget', { targetId: id }); await toResult();
   });
   await step('断网后仍能换题并完成一局', async () => {
     await cdp('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });

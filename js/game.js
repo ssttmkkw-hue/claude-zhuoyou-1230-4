@@ -7,7 +7,7 @@
   const W = root.QH && root.QH.words || require('./words.js');
   const C = root.QH && root.QH.score || require('./score.js');
   const AI = root.QH && root.QH.ai || require('./ai.js');
-  const LIMIT = 45000, COUNTDOWN = 3000, DRAW_EVERY = 4000, SCAN_EVERY = 3000;
+  const LIMIT = 45000, COUNTDOWN = 3000, DRAW_EVERY = 4000, SCAN_EVERY = 3000, HEADS = [0, 24, 33];
 
   function rng(seed) { // mulberry32
     let a = seed >>> 0;
@@ -25,16 +25,17 @@
   }
 
   /* opts.pace 为 2 时是慢速局，倒数、限时、机器落笔和看图都同比放大。
+     opts.head 为机器让时的秒数：这之前只画不看，之后照常。慢速局同比放大。
      opts.alone 为真时只有一席，用来给同机双人录制一幅画。 */
   function createGame(opts) {
     const SEATS = opts.alone ? [0] : [0, 1, 2], pace = opts.pace || 1;
-    const limit = LIMIT * pace, countdown = COUNTDOWN * pace, drawEvery = DRAW_EVERY * pace, scanEvery = SCAN_EVERY * pace;
+    const limit = LIMIT * pace, countdown = COUNTDOWN * pace, drawEvery = DRAW_EVERY * pace, scanEvery = SCAN_EVERY * pace, head = (opts.head || 0) * 1000 * pace;
     const seed = opts.seed >>> 0, rand = rng(seed);
     const group = W.GROUPS[opts.group === undefined ? Math.floor(rand() * W.GROUPS.length) : opts.group];
     const dealt = shuffled([0, 1, 2, 3, 4, 5], rand).slice(0, 3), targets = opts.targets || dealt; // 指定词号只用于固定局面
     const round = opts.round || 0, order = SEATS.map(i => (i + round) % SEATS.length); // 同刻裁决顺序，每轮轮转
     const machines = opts.alone ? [] : opts.machines || [1, 2];
-    let phase = 'preview', seq = 0, now = -countdown, drawAt = drawEvery, scanAt = scanEvery, timeUp = false, score = null;
+    let phase = 'preview', seq = 0, now = -countdown, drawAt = drawEvery, scanAt = head || scanEvery, timeUp = false, score = null;
     const guesses = [], finishes = [], log = [];
     const seats = SEATS.map(i => ({ target: targets[i], pieces: [], history: [], frames: [], nextId: 1, guesses: {}, locked: false }));
     const plans = SEATS.map(i => { // 仅画者执行用，不进入任何视图
@@ -149,7 +150,7 @@
     function view(seat) {
       const open = phase === 'reveal';
       return JSON.parse(JSON.stringify({
-        phase, seq, seat, round, order, now, limit, countdown, groupName: group.name, words: group.words.map(w => w.name),
+        phase, seq, seat, round, order, now, limit, countdown, head, groupName: group.name, words: group.words.map(w => w.name),
         target: seats[seat].target, guesses: seats[seat].guesses, locked: seats[seat].locked,
         canUndo: seats[seat].history.length > 0,
         boards: seats.map(s => ({ pieces: s.pieces, locked: s.locked })),
@@ -171,7 +172,7 @@
     g.advanceTo(saved.t);
     return g;
   }
-  const api = { createGame, restore, shuffled, rng, LIMIT, COUNTDOWN, DRAW_EVERY, SCAN_EVERY };
+  const api = { createGame, restore, shuffled, rng, LIMIT, COUNTDOWN, DRAW_EVERY, SCAN_EVERY, HEADS };
   root.QH = Object.assign(root.QH || {}, { game: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

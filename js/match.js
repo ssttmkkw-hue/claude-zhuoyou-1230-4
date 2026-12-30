@@ -8,16 +8,16 @@
   const ROUNDS = 5, VERSION = 1, KEY = 'quhua.match';
 
   /* first 可指定首轮词组，avoid 为上一局用过的词组，尽量排到后面。 */
-  function create({ mode, seed, pace = 1, first, avoid = [] }) {
+  function create({ mode, seed, pace = 1, head = 0, first, avoid = [] }) {
     const all = G.shuffled(W.GROUPS.map((_, i) => i), G.rng(seed ^ 0x5bd1e995));
     let order = [...all.filter(i => !avoid.includes(i)), ...all.filter(i => avoid.includes(i))];
     if (first !== undefined) order = [first, ...order.filter(i => i !== first)];
-    return { v: VERSION, mode, seed: seed >>> 0, pace, groups: order.slice(0, ROUNDS), rounds: [] };
+    return { v: VERSION, mode, seed: seed >>> 0, pace, head, groups: order.slice(0, ROUNDS), rounds: [] };
   }
   function optsOf(m, k) {
     let seed = m.seed; const r = G.rng(m.seed);
     for (let i = 0; i < k; i++) seed = Math.floor(r() * 4294967296);
-    return { seed, group: m.groups[k], round: k, pace: m.pace };
+    return { seed, group: m.groups[k], round: k, pace: m.pace, head: m.head || 0 }; // 旧档没有 head，按不让时算
   }
   /* 打开第 k 轮：有存档就重放，否则新开。重放不通过返回 null。 */
   function open(m, k) {
@@ -39,22 +39,33 @@
   /* 存档能否完整重放。 */
   function valid(m) {
     try {
-      if (!m || m.v !== VERSION || !['solo', 'duo'].includes(m.mode) || ![1, 2].includes(m.pace) || !Number.isInteger(m.seed)) return false;
+      if (!m || m.v !== VERSION || !['solo', 'duo'].includes(m.mode) || ![1, 2].includes(m.pace) || !G.HEADS.includes(m.head || 0) || !Number.isInteger(m.seed)) return false;
       if (m.groups.length !== ROUNDS || new Set(m.groups).size !== ROUNDS || !m.groups.every(i => W.GROUPS[i])) return false;
       if (!m.rounds.length || m.rounds.length > ROUNDS) return false;
       return m.rounds.every((_, k) => { const g = open(m, k); return g && (k === m.rounds.length - 1 || g.phase === 'reveal'); });
     } catch { return false; }
   }
-  /* 存取。浏览器不让存时 ok 为假，内存里仍留一份，所以不刷新就能续玩。 */
+  /* 存取。浏览器不让存时 ok 为假，内存里仍留一份，所以不刷新就能续玩。
+     多个标签页共用一份存档，最后写入的那页算数：known 是本页最近读到或写下的内容，
+     和存储里的对不上，说明别的页接手了，fresh() 为假，save() 拒绝覆盖并返回 false。 */
   function createStore(getStorage) {
-    let memory = null, box = null, ok = true;
+    let memory = null, box = null, ok = true, known = null;
+    const tab = Math.random().toString(36).slice(2); // 让各页写下的内容必不相同
     try { box = getStorage(); box.setItem(KEY + '.test', '1'); box.removeItem(KEY + '.test'); } catch { ok = false; }
+    const stored = () => { try { return box.getItem(KEY); } catch { return null; } };
+    const fresh = () => { const s = stored(); return s === null || s === known; }; // 被清空不算别人接手
     return {
-      get ok() { return ok; },
-      save(m) { memory = JSON.stringify(m); try { box.setItem(KEY, memory); ok = true; } catch { ok = false; } },
+      get ok() { return ok; }, fresh,
+      save(m) {
+        if (!fresh()) return false;
+        memory = JSON.stringify({ ...m, tab }); try { box.setItem(KEY, memory); known = memory; ok = true; } catch { ok = false; }
+        return true;
+      },
       load() {
-        let m = null;
-        try { m = JSON.parse(memory || box.getItem(KEY)); } catch { /* 读不出就当没有 */ }
+        let m = null; const s = stored(), mine = s === known && memory; // 存不进时内存里的更新
+        known = s;
+        memory = mine || s || memory;
+        try { m = JSON.parse(memory); if (m) delete m.tab; } catch { /* 读不出就当没有 */ }
         return valid(m) ? m : null;
       }
     };
