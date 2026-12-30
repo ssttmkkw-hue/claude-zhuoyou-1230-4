@@ -176,6 +176,7 @@
         const p = parseNames(m.names); if (p.error || p.names.some((s, i) => s !== m.names[i])) return false;
       } else if (m.names !== undefined || m.laps !== undefined || m.relay !== undefined) return false;
       if (m.daily !== undefined && !((d, s) => d && m.mode === 'solo' && !m.kit && m.head === d.head && m.pace === d.pace && m.seed === d.seed && s(m.groups) === s(d.groups))(daily(String(m.daily)), String)) return false;
+      if (m.late !== undefined && !(m.late === true && m.daily)) return false; // 过后补做的每日一题
       if (m.taught !== undefined && !lawful(m)) return false;
       if (m.rival !== undefined && (m.mode === 'party' || m.bank || m.redo || !fair(m.rival, m.mode, total(m))) || m.redo !== undefined && m.redo !== true) return false;
       if (m.pics !== undefined && (!m.rival || !unpackPics(m.pics, picsOf(m), m.cap))) return false;

@@ -79,6 +79,17 @@ svg{display:block}
 .look,.lesson{margin:0;display:grid;gap:4px;justify-items:center;text-align:center;font-size:14px}.look{align-content:start}
 .lesson{background:var(--paper);border-radius:10px;padding:6px;font-size:17px;font-weight:700}.lesson button{width:100%;font-weight:400}
 
+/* 往日的题：每格要够 44 像素，所以在 320 宽时借用两边的留白，格子之间用透明边框隔开 */
+.months{display:grid;grid-template-columns:52px 1fr 52px;align-items:center;text-align:center}
+.days{display:grid;grid-template-columns:repeat(7,1fr);margin:0 -8px;text-align:center}.days>span{font-size:13px;color:var(--soft)}
+.days button{min-width:0;min-height:46px;padding:0;border-color:transparent;background-clip:padding-box;line-height:1.1;font-variant-numeric:tabular-nums}
+.days small{display:block;font-size:12px}.days button:disabled{background:none}
+.days .now{font-weight:800}.days .on,.keys .on{background-color:var(--ink);color:#fff}
+.days .late,.keys .late{outline:2px dashed var(--ink);outline-offset:-4px}
+.days button[aria-pressed=true]{border-color:var(--ink);box-shadow:0 0 0 2px var(--go)}.days button:focus-visible{outline:3px solid var(--s0);outline-offset:-1px}
+.keys{display:flex;gap:12px}.keys span{padding:2px 10px;border-radius:8px}.keys .late{outline-offset:-2px;outline-width:1px}
+.day{display:grid;gap:8px;min-height:92px;align-content:start}
+
 /* 横屏能滚动着用，只提醒一句；作画台另有停表 */
 @media (orientation:landscape) and (max-height:449px) and (pointer:coarse){.page::before{content:"把手机竖过来更好看";font-size:14px;font-weight:700;text-align:center}}
 
@@ -94,6 +105,8 @@ svg{display:block}
 .seg input:checked+span{border-color:var(--ink);background:var(--ink);color:#fff;font-weight:700}
 .seg input:focus-visible+span{outline:3px solid var(--s0);outline-offset:2px}
 
+#more{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-top:6px;padding-block:9px;text-align:left}#more small{font-size:13px;color:var(--soft);text-align:right}#more>span{flex:none}
+.extra{display:grid;gap:8px}
 /* 首页按人数切换的选项 */
 .opt{display:grid;gap:8px}
 .start>h2,.start h3{margin-top:6px}

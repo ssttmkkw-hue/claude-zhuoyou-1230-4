@@ -593,3 +593,26 @@ test('教过的画法随局存档：重放相同，之后再教不影响；双�
   for (const taught of [[], [[0, 6, p]], [[0, 0, 'x']], [[0, 0, p], [0, 0, p], [0, 0, p]], [[W.GROUPS.findIndex((_, i) => !m.groups.includes(i)), 0, p]], 1]) assert.equal(M.valid({ ...m, taught }), false, JSON.stringify(taught)); assert.equal(M.valid({ ...m, rival: [0, 0, 0, 0, 0] }), false);
   assert.equal(M.create({ mode: 'duo', seed: 3, first: 0, book }).taught, undefined); assert.equal(M.create({ mode: 'solo', seed: 3, first: 0 }).taught, undefined); assert.equal(M.redo(m).taught, undefined); assert.deepEqual(M.redo({ ...m, taught: undefined }, book).taught, [[0, 0, p]]); assert.equal(M.redo(M.daily('20261230'), book).taught, undefined);
 });
+
+/* ---- 第 15 轮：每日一题的日记和月历 ---- */
+const Y = require('../js/diary.js');
+const playDay = (key, more) => { const m = { ...M.daily(key), ...more }, g = M.open(m, 0); g.act(0, { type: 'start' }); g.advanceTo(G.LIMIT); m.rounds = [g.save()]; return m; };
+test('日记：当天玩的和补做的分开记，每天只记第一次，重画不记，只有当天的算连续', () => {
+  let d = Y.tidy(null); assert.deepEqual(d, { days: {}, late: {}, games: {} });
+  d = Y.log(d, playDay('20261229')); d = Y.log(d, playDay('20261228', { late: true })); const n = M.standings(playDay('20261229')).totals[0];
+  assert.deepEqual(Object.keys(d.days), ['20261229']); assert.deepEqual(Object.keys(d.late), ['20261228']); assert.equal(Y.scoreOf(d, '20261229'), n); assert.equal(Y.scoreOf(d, '20261227'), undefined); assert.equal(M.streak(d.days, '20261230'), 1);
+  assert.equal(Y.log(d, playDay('20261229', { late: true })), null); assert.equal(Y.log(d, playDay('20261228')), null); assert.equal(Y.log(d, { ...playDay('20261227'), redo: true }), null);
+  const back = Y.tidy(wire(d)); assert.deepEqual(back, wire(d)); assert.ok(M.valid(Y.gameOf(back, '20261228'))); assert.equal(Y.gameOf(back, '20261227'), null);
+  const dare = Y.log(d, { ...playDay('20261227', { late: true }), rival: [1], pics: '0' }); assert.equal('rival' in dare.games['20261227'], false);
+});
+test('日记：认得早先的写法，坏条目丢掉，整局只留最近四十天，分数照留', () => {
+  const old = playDay('20261229'), d = Y.tidy({ days: { 20261229: 2, 20261230: 1, x: 1, 20260231: 4, 20261225: 'a' }, last: old }); assert.deepEqual(d.days, { 20261229: 2, 20261230: 1 }); assert.ok(Y.gameOf(d, '20261229')); assert.equal(Y.gameOf(d, '20261230'), null);
+  assert.equal(Y.gameOf(Y.tidy({ days: { 20261229: 2 }, games: { 20261229: { ...old, seed: 1 } } }), '20261229'), null); for (const bad of [1, 'x', [], { days: 3, late: null, games: 'x', last: 4 }]) assert.deepEqual(Y.tidy(bad), { days: {}, late: {}, games: {} });
+  let e = Y.tidy(null); const t = new Date(2026, 9, 1); for (let i = 0; i < 45; i++) { e = Y.log(e, playDay(M.dayKey(t))); t.setDate(t.getDate() + 1); } assert.equal(Object.keys(e.days).length, 45); assert.equal(Object.keys(e.games).length, 40); assert.equal(Y.gameOf(e, '20261001'), null); assert.ok(Y.gameOf(e, '20261114')); assert.ok(JSON.stringify(e).length < 200000);
+  assert.equal(M.valid(playDay('20261228', { late: true })), true); assert.equal(M.valid(playDay('20261228', { late: 1 })), false); assert.equal(M.valid({ ...playDay('20261228'), daily: undefined, late: true }), false);
+});
+test('月历：周一在前，闰年、跨年都对；只能补最近三十天，不能提前玩', () => {
+  assert.deepEqual([Y.month(202612).title, Y.month(202612).lead, Y.month(202612).keys.length], ['2026年12月', 1, 31]); assert.equal(Y.month(202802).keys.length, 29); assert.equal(Y.month(202702).lead, 0); assert.equal(Y.month(202611).lead, 6);
+  assert.equal(Y.step(202612, 1), 202701); assert.equal(Y.step(202701, -1), 202612); assert.equal(Y.open('20261231', '20261230'), false); assert.equal(Y.open('20261230', '20261230'), true); assert.equal(Y.open('20261130', '20261230'), true); assert.equal(Y.open('20261129', '20261230'), false);
+  assert.equal(Y.first(Y.tidy(null), '20270110'), 202612); assert.equal(Y.first(Y.tidy({ days: { 20261005: 1 } }), '20270110'), 202610); assert.equal(Y.longest({ 20261230: 0, 20261231: 0, 20270101: 0, 20270103: 0 }), 3); assert.equal(Y.longest({}), 0);
+});

@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const { shapes: S, words: W, clock: K, ai: A, match: M, game: G, guide: U, recap: R, film: F, poster: I, sound: Z, teach: T } = window.QH;
+  const { shapes: S, words: W, clock: K, ai: A, match: M, game: G, guide: U, recap: R, film: F, poster: I, sound: Z, teach: T, diary: Y } = window.QH;
   const app = document.getElementById('app'), live = document.getElementById('live');
   const SEAT = [{ name: '你', mark: '●' }, { name: '甲', mark: '▲' }, { name: '乙', mark: '■' }];
   const PLAYERS = [{ name: '玩家一', mark: '●' }, { name: '玩家二', mark: '▲' }]; // 同机双人
@@ -73,14 +73,11 @@
   const BEST = 'quhua.best', bests = () => { try { const b = JSON.parse(read(BEST, '{}')); return b && typeof b === 'object' ? b : {}; } catch { return {}; } };
   const bestKey = (head, pace, kit) => head + 'x' + pace + (kit ? 'k' : ''); // 限定图元另记
   const bestOf = (head, pace, kit) => { const b = bests()[bestKey(head, pace, kit)]; return b && Number.isInteger(b.score) ? b : null; };
-  /* 每日一题的记录：days 为每天的得分，last 为最近一天那一局，供回看和跟朋友比。每天只记第一次。 */
+  /* 每日一题的日记，怎么记见 diary.js。 */
   const DAYS = 'quhua.daily', today = () => M.dayKey(new Date());
-  function diary() { let d = null; try { d = JSON.parse(read(DAYS, 'null')); } catch { /* 坏了就重记 */ } const days = {}; if (d && d.days) for (const [k, n] of Object.entries(d.days)) if (Number.isInteger(n) && M.dayNo(k)) days[k] = n; return { days, last: d && M.valid(d.last) && d.last.daily ? d.last : null }; }
-  function logDay() {
-    const key = match.daily, d = diary(); if (!key || match.redo || key !== today() || key in d.days) return;
-    const { rival, pics, ...own } = match, kept = Object.entries({ ...d.days, [key]: M.standings(match).totals[0] }).sort().slice(-400);
-    write(DAYS, JSON.stringify({ days: Object.fromEntries(kept), last: own }));
-  }
+  function diary() { let d = null; try { d = JSON.parse(read(DAYS, 'null')); } catch { /* 坏了就重记 */ } return Y.tidy(d); }
+  function logDay() { const d = Y.log(diary(), match); if (d) write(DAYS, JSON.stringify(d)); }
+  const dated = m => m.daily < today() ? { ...m, late: true } : m; // 从开始那一刻算，零点前开始、零点后打完，仍算当天的
   /* 画法本：教过机器的画法。 */
   const BOOK = 'quhua.book', book = () => { try { return T.tidy(JSON.parse(read(BOOK, '[]'))); } catch { return []; } };
   /* 复制一段文字。有的内置浏览器不给用剪贴板，就把文字放进 link 让人长按。 */
@@ -112,31 +109,73 @@
     box.onclick = e => { if (e.target === box) box.close(); };
     show(); box.showModal(); box.scrollTop = 0;
   }
+  /* 开新局前，若还有一局没打完，要点两次。返回真才往下走。 */
+  const spare = b => { const old = store.load(); if (!old || M.standings(old).done || b.dataset.armed) return true; b.dataset.armed = 1; b.textContent = `再点一次，放弃${nowAt(old)}`; say(b.textContent); return false; };
+  /* 往日的每日一题：按月翻看得分和当时的画，最近一个月没玩的可以补做。 */
+  const daysBox = '<dialog id="daysbox" aria-labelledby="daysbox-title"></dialog>';
+  function openDays() {
+    const box = document.getElementById('daysbox'), now = today(), log = diary(), last = Y.monthOf(now), first = Y.first(log, now), best = Y.longest(log.days), total = Object.keys(log.days).length;
+    let ym = last, picked = '';
+    const tale = k => { const n = Y.scoreOf(log, k); return n === undefined ? Y.open(k, now) ? k === now ? '今天，还没玩' : '还没玩，可以补做' : '没有玩' : `得了 ${signed(n)} 分${k in log.late ? '，补做的' : ''}`; };
+    const detail = () => {
+      if (!picked) return `<p>点一天，看当时的画，或把没玩的补上。</p>`;
+      const n = Y.scoreOf(log, picked), g = Y.gameOf(log, picked), old = store.load(), going = old && old.daily === picked && !old.redo && !M.standings(old).done;
+      if (n === undefined) return `<p><b>${M.dayName(picked)}</b>：${tale(picked)}。</p><button class="main" id="dayplay">${going ? '接着玩这道题' : picked === now ? '玩今天的题' : '补做这天的题'}</button>`;
+      if (!g) return `<p><b>${M.dayName(picked)}</b>：${tale(picked)}。当时的画没有留下来。</p>`;
+      const v = M.open(g, 0).view(0);
+      return `<article class="memory">${picture(v.boards[0].pieces, 0)}<div><h3>${esc(v.words[v.answers[0]])}</h3><p>${M.dayName(picked)}，${tale(picked)}</p></div></article><button class="main" id="dayview">看成绩，发给朋友</button>`;
+    };
+    const show = focus => {
+      const { title, lead, keys } = Y.month(ym);
+      box.innerHTML = `<div class="sheet"><header><h2 id="daysbox-title">往日的题</h2><button data-close>返回</button></header>
+        <p>${total ? `当天玩过 <b>${total}</b> 天，最长连着 <b>${best}</b> 天。` : ''}最近 ${Y.BACK} 天的题都能补做，补做的不算连着玩。</p>
+        <div class="months"><button data-turn="-1" aria-label="上个月"${ym <= first ? ' disabled' : ''}>◀</button><h3 aria-live="polite">${title}</h3><button data-turn="1" aria-label="下个月"${ym >= last ? ' disabled' : ''}>▶</button></div>
+        <div class="days">${[...'一二三四五六日'].map(d => `<span aria-hidden="true">${d}</span>`).join('')}${'<i></i>'.repeat(lead)}${keys.map(k => { const n = Y.scoreOf(log, k); return `<button data-day="${k}" class="${k in log.days ? 'on' : k in log.late ? 'late' : ''}${k === now ? ' now' : ''}" aria-label="${M.dayName(k)}，${k > now ? '还没到' : tale(k)}" aria-pressed="${k === picked}"${n === undefined && !Y.open(k, now) ? ' disabled' : ''}>${+k.slice(6)}<small>${n === undefined ? k === now ? '今天' : '' : signed(n)}</small></button>`; }).join('')}</div>
+        <p class="note keys"><span class="on">当天玩的</span><span class="late">补做的</span></p><div id="day" class="day" aria-live="polite">${detail()}</div></div>`;
+      const $ = s => box.querySelector(s);
+      $('[data-close]').onclick = () => box.close();
+      box.querySelectorAll('[data-turn]').forEach(b => { b.onclick = () => { ym = Y.step(ym, +b.dataset.turn); picked = ''; show(`[data-turn="${b.dataset.turn}"]`); }; });
+      box.querySelectorAll('[data-day]').forEach(b => { b.onclick = () => { picked = b.dataset.day; show(`[data-day="${picked}"]`); $('#day').scrollIntoView({ block: 'nearest' }); }; });
+      if ($('#dayplay')) $('#dayplay').onclick = () => {
+        const old = store.load(); if (!store.fresh()) return home(); gift = null;
+        if (old && old.daily === picked && !old.redo && !M.standings(old).done) { match = old; return enter(old.rounds.length - 1, true); }
+        if (spare($('#dayplay'))) { markSeen(); match = dated(M.daily(picked)); enter(0); }
+      };
+      if ($('#dayview')) $('#dayview').onclick = () => { match = Y.gameOf(log, picked); final(); };
+      const f = focus && $(focus); if (f) (f.disabled ? $('[data-close]') : f).focus({ preventScroll: true });
+    };
+    box.onclick = e => { if (e.target === box) box.close(); };
+    show(); box.showModal(); box.scrollTop = 0;
+  }
+  let unfolded = false; // 首页的“更多选项”是否展开，离开再回来时照旧
   function home() {
     busy = false;
     const demo = [['rect', 2.6, 4.2, 4, 0], ['tri', 2.6, 1.8, 4, 0], ['circle', 5, 1, 1, 0]].map(([shape, x, y, size, rot]) => ({ shape, x, y, size, rot }));
     takeGift();
     const old = store.load(), ended = old && M.standings(old).done, shared = gift && !gift.error;
     const dared = dare && !dare.error, fresh = !old && !seen(), practice = `<button id="practice"${fresh && !dared ? ' class="main"' : ''}>${fresh ? '第一次玩？先学怎么拼图' : '练一遍拼图，不计时'}</button>`;
-    const day = today(), log = diary(), played = day in log.days, run = M.streak(log.days, day), onDaily = old && old.daily && !old.redo && !ended, rematch = dared && dare.daily && log.last && log.last.daily === dare.daily; // 自己也玩过朋友发来的那一天，直接摆出来比
+    const day = today(), log = diary(), played = Y.scoreOf(log, day) !== undefined, todays = Y.gameOf(log, day), twin = dare && !dare.error && dare.daily ? Y.gameOf(log, dare.daily) : null, run = M.streak(log.days, day), onDaily = old && old.daily && !old.redo && !ended, rematch = !!twin; // 自己也玩过朋友发来的那一天，直接摆出来比
     const asked = params.get('head'), lean = old && old.mode === 'solo' && !old.daily ? LEVELS[level(old.head || 0)].head : LEVELS.some(l => asked !== null && l.head === +asked) ? +asked : LEVELS[0].head;
     const first = gift ? old && old.mode === 'duo' ? 'duo' : 'party' : old ? old.mode : 'solo', { min, max, len } = M.BANK;
     let names = []; try { names = JSON.parse(read(NAMES_KEY, '[]')).map(String); } catch { /* 坏了就重填 */ }
     const heads = old && old.mode === 'party' ? old.names.length : Math.min(M.CROWD.max, Math.max(M.CROWD.min, names.filter(Boolean).length));
     const mine = read(BANK_KEY, ''), keepMine = shared && mine.trim() && mine.trim() !== gift.words.join(' ');
+    if (shared) unfolded = true;
     page(`<section class="page"><div class="title"><h1>抢画快猜</h1><svg class="hero c0" viewBox="0 0 6 6" aria-hidden="true">${inks(demo)}</svg></div>
       <p>领一个词，用图元拼出来，让别人猜。</p>
       ${gift ? `<p class="gift">${shared ? `朋友发来 ${gift.words.length} 个词，已经填在下面的“自己出词”里。` : `朋友发来的词库用不了：${esc(gift.error)}。`}</p>` : ''}
-      ${dare ? dare.error ? `<p class="gift">朋友发来的挑战用不了：${esc(dare.error)}。</p>` : `<div class="gift dare"><h2>朋友向你挑战</h2><p>${dare.daily ? `${M.dayName(dare.daily)}的每日一题，朋友拿了 <b>${signed(dare.scores[0])} 分</b>。${rematch ? `你拿了 <b>${signed(log.days[dare.daily] ?? M.standings(log.last).totals[0])} 分</b>，看看两边怎么画同一个词。` : '同一道题，只玩一轮，看你能不能超过。'}` : dare.mode === 'duo' ? `找个搭档一起来。同样的五轮题，朋友那一对猜中了 <b>${sum(dare.scores)}/${M.ROUNDS * 2}</b>。每幅 ${45 * dare.pace} 秒${dare.cap ? `，只用 ${dare.cap} 件图元` : dare.kit ? '，每轮只给两种图元' : ''}，看你们能不能超过。` : `同样的五轮题，朋友拿了 <b>${signed(sum(dare.scores))} 分</b>。${LEVELS[level(dare.head)].name}难度，每轮 ${45 * dare.pace} 秒${dare.kit ? '，每轮只给三种图元' : ''}，看你能不能超过。`}${dare.pics === undefined || rematch ? '' : '每轮揭晓后，还能看到朋友怎么画同一个词。'}</p><button class="main" id="accept">${rematch ? '和朋友比一比' : '接受挑战'}</button></div>` : `<div class="gift daily"><h2>每日一题<small>${M.dayName(day)}</small></h2><p>${played ? `今天得了 <b>${signed(log.days[day])} 分</b>，连着玩了 ${run} 天。明天换新题。` : `今天谁打开都是这道题，只玩一轮。${run ? `你已经连着玩了 ${run} 天。` : ''}`}</p>${!played ? `<button id="today">${onDaily && old.daily === day ? '接着玩今天的题' : '玩今天的题'}</button>` : log.last && log.last.daily === day ? '<button id="today">看今天的成绩</button>' : ''}</div>`}
+      ${dare ? dare.error ? `<p class="gift">朋友发来的挑战用不了：${esc(dare.error)}。</p>` : `<div class="gift dare"><h2>朋友向你挑战</h2><p>${dare.daily ? `${M.dayName(dare.daily)}的每日一题，朋友拿了 <b>${signed(dare.scores[0])} 分</b>。${rematch ? `你拿了 <b>${signed(Y.scoreOf(log, dare.daily))} 分</b>，看看两边怎么画同一个词。` : '同一道题，只玩一轮，看你能不能超过。'}` : dare.mode === 'duo' ? `找个搭档一起来。同样的五轮题，朋友那一对猜中了 <b>${sum(dare.scores)}/${M.ROUNDS * 2}</b>。每幅 ${45 * dare.pace} 秒${dare.cap ? `，只用 ${dare.cap} 件图元` : dare.kit ? '，每轮只给两种图元' : ''}，看你们能不能超过。` : `同样的五轮题，朋友拿了 <b>${signed(sum(dare.scores))} 分</b>。${LEVELS[level(dare.head)].name}难度，每轮 ${45 * dare.pace} 秒${dare.kit ? '，每轮只给三种图元' : ''}，看你能不能超过。`}${dare.pics === undefined || rematch ? '' : '每轮揭晓后，还能看到朋友怎么画同一个词。'}</p><button class="main" id="accept">${rematch ? '和朋友比一比' : '接受挑战'}</button></div>` : `<div class="gift daily"><h2>每日一题<small>${M.dayName(day)}</small></h2><p>${played ? `今天得了 <b>${signed(Y.scoreOf(log, day))} 分</b>，连着玩了 ${run} 天。明天换新题。` : `今天谁打开都是这道题，只玩一轮。${run ? `你已经连着玩了 ${run} 天。` : ''}`}</p><div class="${played && !todays ? '' : 'two'}">${!played ? `<button id="today">${onDaily && old.daily === day ? '接着玩今天的题' : '玩今天的题'}</button>` : todays ? '<button id="today">看今天的成绩</button>' : ''}<button id="days">往日的题</button></div></div>`}
       ${fresh && !gift ? practice : ''}
       <div class="foot start">${old ? `<button${dared ? '' : ' class="main"'} id="resume-match">${resumeText(old, ended)}</button>` : ''}
         <h2 id="mode-title">几个人玩</h2>${options('mode', [['solo', '一个人', '对甲和乙'], ['duo', '两个人', '默契挑战'], ['party', '三到六人', '聚会抢答']], first, 'three')}
-        <div class="opt" data-for="solo"><h3 id="head-title">难度</h3>${options('head', LEVELS.map(l => [l.head, l.name, l.tip]), lean, 'three')}<p id="best" class="note"></p>
-          <h3 id="quick-title">猜词怎么交</h3>${options('quick', [['', '选词再确认'], [1, '点一下就交']], read(QUICK, ''))}
-          <h3 id="trio-title">图元怎么给</h3>${options('trio', [['', '五种都给'], [1, '限定图元', '每轮只给三种']], old && old.mode === 'solo' && old.kit ? 1 : '')}<button id="book"></button></div>
+        <div class="opt" data-for="solo"><h3 id="head-title">难度</h3>${options('head', LEVELS.map(l => [l.head, l.name, l.tip]), lean, 'three')}<p id="best" class="note"></p><button id="book"></button></div>
         <div class="opt" data-for="party"><h3 id="heads-title">人数</h3>${options('heads', [3, 4, 5, 6].map(n => [n, n + ' 人']), heads, 'four')}
-          <h3>按座位顺序写名字，可以不写</h3><div class="names">${M.NICK.map((d, i) => `<input type="text" id="name-${i}" maxlength="${M.CROWD.len}" autocomplete="off" aria-label="第 ${i + 1} 个人的名字" placeholder="${d}" value="${esc(names[i] || '')}">`).join('')}</div>
-          <h3 id="laps-title">每人画几幅</h3>${options('laps', [[1, '一幅'], [2, '两幅']], old && old.laps || 1)}
+          <h3>按座位顺序写名字，可以不写</h3><div class="names">${M.NICK.map((d, i) => `<input type="text" id="name-${i}" maxlength="${M.CROWD.len}" autocomplete="off" aria-label="第 ${i + 1} 个人的名字" placeholder="${d}" value="${esc(names[i] || '')}">`).join('')}</div></div>
+        <button id="more" aria-controls="extra"><span id="more-title"></span><small id="picked"></small></button>
+        <div id="extra" class="extra"${unfolded ? '' : ' hidden'}>
+        <div class="opt" data-for="solo"><h3 id="quick-title">猜词怎么交</h3>${options('quick', [['', '选词再确认'], [1, '点一下就交']], read(QUICK, ''))}
+          <h3 id="trio-title">图元怎么给</h3>${options('trio', [['', '五种都给'], [1, '限定图元', '每轮只给三种']], old && old.mode === 'solo' && old.kit ? 1 : '')}</div>
+        <div class="opt" data-for="party"><h3 id="laps-title">每人画几幅</h3>${options('laps', [[1, '一幅'], [2, '两幅']], old && old.laps || 1)}
           <h3 id="relay-title">怎么画</h3>${options('relay', [['', '一个人画'], [1, '两人接力', '轮流各放一件']], old && old.relay ? 1 : '')}<p id="relay-note" class="note">满 ${M.CROWD.relay} 个人才能接力：两人画，其余人猜。</p></div>
         <h3 id="pace-title">每幅限时</h3>${options('pace', [[1, '标准 45 秒'], [2, '慢速 90 秒']], old && old.pace || 1)}
         <div class="opt" data-for="duo party"><h3 id="cap-title">图元怎么给</h3>${options('cap', [['', '不限制', `最多 ${S.MAX_PIECES} 件`], [M.FEW, '极简', `只用 ${M.FEW} 件`], ['kit', '限定图元', '每轮只给两种']], old && (old.kit ? 'kit' : old.cap) || '', 'three')}</div>
@@ -145,10 +184,11 @@
           <div id="own" class="own"><label for="words">大家一起写，用空格或换行隔开</label><textarea id="words" rows="4" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="bank-note" placeholder="例如：老王的茶杯 加班 猫主子">${esc(shared ? gift.words.join(' ') : mine)}</textarea><p id="bank-note" class="note" aria-live="polite"></p>
             <div class="two"><button id="share">复制词库链接</button><button id="mine"${keepMine ? '' : ' hidden'}>换回我写的词</button></div><input id="link" type="text" readonly hidden aria-label="词库链接，长按可复制">
             <p class="note">${min} 到 ${max} 个词，每个最多 ${len} 个字。<span id="enough"></span>词存在这台手机上；链接里带着这些词，只发给一起玩的人。</p></div></div>
+        </div>
         <p id="names-note" class="note bad" aria-live="polite"></p>
         <button class="${dared || old && !ended || fresh && !gift ? '' : 'main'}" id="go"></button>${storeNote()}</div>
       ${Object.entries(RULES).map(([m, html]) => `<div class="opt" data-for="${m}">${html}</div>`).join('')}
-      ${fresh && !gift ? '' : practice}<button id="sound">${soundText()}</button></section><dialog id="bookbox" aria-labelledby="bookbox-title"></dialog>`);
+      ${fresh && !gift ? '' : practice}<button id="sound">${soundText()}</button></section><dialog id="bookbox" aria-labelledby="bookbox-title"></dialog>${daysBox}`);
     const $ = id => document.getElementById(id), val = n => app.querySelector(`[name=${n}]:checked`).value, box = $('words'), start = $('go');
     const put = (el, t) => { if (el.textContent !== t) el.textContent = t; };
     /* 按当前选择显示对应的选项，并检查能不能开始。 */
@@ -159,7 +199,10 @@
       const few = n < M.CROWD.relay, relay = mode === 'party' && !few && val('relay') === '1'; $('relay-note').hidden = !few; app.querySelector('[name=relay][value="1"]').disabled = few; if (few) app.querySelector('[name=relay][value=""]').checked = true;
       const who = M.parseNames(M.NICK.slice(0, n).map((_, i) => $('name-' + i).value)), twin = mode === 'party' ? who.error : '', drawings = mode === 'party' ? n * laps : 10;
       $('own').hidden = !own; $('wild').hidden = !wild; $('share').disabled = !!p.error;
-      put($('bank-note'), p.error || `已有 ${p.words.length} 个词，可以开始`); put($('enough'), `写够 ${drawings} 个，要画的词就不会重复。`); put($('names-note'), twin);
+      put($('bank-note'), p.error || `已有 ${p.words.length} 个词，可以开始`); put($('enough'), `写够 ${drawings} 个，要画的词就不会重复。`); put($('names-note'), twin || (own && p.error && !unfolded ? `自己出词：${p.error}` : ''));
+      $('extra').hidden = !unfolded; $('more').setAttribute('aria-expanded', unfolded); put($('more-title'), unfolded ? '收起选项' : '更多选项');
+      const odd = [mode === 'solo' && val('quick') && '点一下就交', mode === 'party' && laps === 2 && '每人两幅', relay && '两人接力', val('pace') === '2' && '慢速 90 秒', mode === 'solo' ? val('trio') && '限定图元' : { 3: '极简三件', kit: '限定图元' }[val('cap')], own ? '自己出词' : wild && '脑洞词'].filter(Boolean);
+      put($('picked'), odd.length ? `已选：${odd.join('、')}` : { solo: '限时、猜词方式、限定图元', duo: '限时、限定图元、画什么词', party: '幅数、接力、限时、画什么词' }[mode]);
       const top = bestOf(+val('head'), +val('pace'), !!val('trio')); put($('best'), top ? `这一档的最好成绩：${signed(top.score)} 分` : '');
       start.disabled = own && !!p.error || !!twin; delete start.dataset.armed;
       put(start, { solo: '开始，对甲和乙', duo: '开始默契挑战', party: `开始，共画 ${drawings} 幅` }[mode]);
@@ -172,17 +215,19 @@
     $('share').onclick = () => copyOut(here() + M.packBank(M.parseBank(box.value).words), $('share'), $('link'));
     /* 有没打完的局时，开新局要点两次。返回真才往下走。 */
     const sure = b => { if (!old || ended || b.dataset.armed) return true; b.dataset.armed = 1; b.textContent = `再点一次，放弃${nowAt(old)}`; say(b.textContent); return false; };
-    const review = extra => { match = { ...log.last, ...extra }; final(); }; // 只是回看，不动正在玩的那一局
+    const review = (g, extra) => { match = { ...g, ...extra }; final(); }; // 只是回看，不动正在玩的那一局
     if ($('today')) $('today').onclick = () => {
       if (!store.fresh()) return home(); gift = null;
-      if (played) return review(); if (onDaily && old.daily === day) return $('resume-match').click();
+      if (played) return review(todays); if (onDaily && old.daily === day) return $('resume-match').click();
       if (sure($('today'))) { markSeen(); match = M.daily(day); enter(0); }
     };
+    $('more').onclick = () => { unfolded = !unfolded; check(); };
     const shelf = () => { const n = book().length; $('book').hidden = !n; put($('book'), `教过机器的画法（${n}）`); };
     $('book').onclick = () => openBook(shelf); shelf();
+    if ($('days')) $('days').onclick = openDays;
     if (dared) $('accept').onclick = () => {
-      if (!store.fresh()) return home(); if (rematch) { const { scores, pics } = dare; dropDare(); return review({ rival: scores, pics }); }
-      if (!sure($('accept'))) return; markSeen(); match = M.accept(dare); dropDare(); enter(0);
+      if (!store.fresh()) return home(); if (rematch) { const { scores, pics } = dare; dropDare(); return review(twin, { rival: scores, pics }); }
+      if (!sure($('accept'))) return; markSeen(); match = M.accept(dare); if (match.daily) match = dated(match); dropDare(); enter(0);
     };
     check();
     $('practice').onclick = () => { gift = null; rehearse(); };
@@ -519,17 +564,16 @@
     const who = [1, 2].filter(s => v.score.seats[s].items.some(i => i.kind === 'hit' && i.to === 0)).map(s => SEAT[s].name), gap = match.rival && mine - match.rival[0], word = esc(v.words[v.answers[0]]);
     page(`<section class="page"><p class="note">每日一题，${name}</p><h2 tabindex="-1">${match.redo ? '重画得了' : '这道题你得了'} ${signed(mine)} 分</h2>
       ${match.rival ? `<p class="gift" id="versus">${gap > 0 ? `你比朋友多 ${gap} 分` : gap < 0 ? `你比朋友少 ${-gap} 分` : '和朋友打成平手'}：你 ${signed(mine)}，朋友 ${signed(match.rival[0])}。</p>` : ''}
-      ${counted ? `<p id="streak">${run > 1 ? `连着玩了 <b>${run}</b> 天。` : '今天的题做完了。'}明天换新题。</p>` : match.redo ? '<p>看过答案的重画不记成绩，也不能发给朋友比。</p>' : ''}
+      ${counted ? `<p id="streak">${run > 1 ? `连着玩了 <b>${run}</b> 天。` : '今天的题做完了。'}明天换新题。</p>` : match.redo ? '<p>看过答案的重画不记成绩，也不能发给朋友比。</p>' : match.late ? '<p>这是补做的，不算连着玩的天数。</p>' : ''}
       ${twins(0) || `<article class="memory">${picture(v.boards[0].pieces, 0)}<div><h3>${word}</h3><p>${who.length ? who.join('和') + '猜中了' : '没有人猜中'}</p></div></article>`}
       <p class="sum">${st.totals.map((t, i) => `<b class="c${i}">${SEAT[i].mark} ${SEAT[i].name} ${signed(t)}</b>`).join(' ')}</p>
       <div class="foot">${match.redo ? '' : `<button class="main" id="dare">发给朋友，比同一道题</button><input id="link" type="text" readonly hidden aria-label="挑战链接，长按可复制"><p class="note">链接里带着你的得分和画，朋友玩完才看得到画。</p>`}
-        <div class="two"><button data-round="0">回看这一轮</button><button id="poster">存一张战绩图</button></div><button id="again-same">不记成绩，再画一次</button><button id="again-new"${match.redo ? ' class="main"' : ''}>来一局五轮的</button><button id="home">回首页</button></div></section>${posterBox}`);
+        <div class="two"><button data-round="0">回看这一轮</button><button id="poster">存一张战绩图</button></div><button id="again-same">不记成绩，再画一次</button><div class="two"><button id="days">往日的题</button><button id="again-new"${match.redo ? ' class="main"' : ''}>来一局五轮的</button></div><button id="home">回首页</button></div></section>${posterBox}${daysBox}`);
     const $ = id => document.getElementById(id), unlessTaken = f => guarded(() => store.fresh() ? f() : home());
     wirePoster(st);
     if (!match.redo) $('dare').onclick = guarded(() => copyOut(`抢画快猜每日一题（${name}）：我拿了 ${signed(mine)} 分，同一道题你来试试 ${here() + M.packDare(match, [mine], [v.boards[0].pieces])}`, $('dare'), $('link')));
     app.querySelector('[data-round]').onclick = guarded(() => { roundNo = 0; current = M.open(match, 0); result(current, true); });
-    /* 从首页回看时，可能还有一局没打完，开新局前先问一声。 */
-    const spare = b => { const old = store.load(); if (!old || M.standings(old).done || b.dataset.armed) return true; b.dataset.armed = 1; b.textContent = `再点一次，放弃${nowAt(old)}`; say(b.textContent); return false; };
+    $('days').onclick = guarded(openDays);
     $('again-same').onclick = unlessTaken(() => { if (spare($('again-same'))) { match = M.redo(match); enter(0); } });
     $('again-new').onclick = unlessTaken(() => { if (spare($('again-new'))) begin({ mode: 'solo', pace: match.pace, head: match.head, seed: newSeed() }); });
     $('home').onclick = guarded(home);
