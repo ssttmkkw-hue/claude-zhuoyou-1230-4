@@ -594,45 +594,52 @@
     const c = h && h.from === t.hash ? h : N.create({ total: t.total, pace: 2, w: t.w, s: t.s, from: t.hash });
     taleKeep(c); if (c.s.length > t.s.length) { dropDare(); return handOver(c); } handNext(c);
   }
-  let taleWay = 'table';
+  let taleWay = '';
   function taleIntro() {
-    onOther = null; people = SEAT; const old = taleOf(TALE), hand = taleOf(HAND), going = old && N.turn(old).stage !== 'done', held = hand && hand.s.length < hand.total && (owing(hand) || hand.sent), did = held && didIt(hand), shelf = tales();
+    onOther = null; people = SEAT; const old = taleOf(TALE), hand = taleOf(HAND), going = old && N.turn(old).stage !== 'done', held = hand && hand.s.length < hand.total && (owing(hand) || hand.sent), did = held && didIt(hand), shelf = tales(); if (!taleWay || going) taleWay = going && N.alone(old) ? 'lone' : taleWay === 'link' ? 'link' : 'table'; // 有没传完的，就先摆出那一种
+    const extra = old && old.names && old.bots && !N.alone(old) ? 1 : 0;
     let names = []; try { names = JSON.parse(read(NAMES_KEY, '[]')).map(String); } catch { /* 坏了就重填 */ }
-    const heads = old && old.names ? old.names.length : Math.min(N.CROWD.max, Math.max(4, names.filter(Boolean).length));
+    const heads = old && old.names && !N.alone(old) ? old.names.length - extra : Math.min(N.CROWD.max, Math.max(4, names.filter(Boolean).length));
     page(`<section class="page" data-tale><h2 tabindex="-1">越传越歪</h2>
       <ol class="rules"><li>第一个人拿到一个词，用图元画出来。</li><li>下一个人只看画，写下觉得是什么。再下一个人只看字，照着画。</li><li>一手手传下去，最后从头摊开看。没有输赢，越歪越好笑。</li></ol>
       ${going ? `<button class="main" id="on">接着传第 ${old.s.length + 1} 手，共 ${old.total} 手</button>` : ''}${held ? `<button${going || hand.sent ? '' : ' class="main"'} id="held">${did ? '看我那一手，再复制链接' : '接着做我那一手'}</button>` : ''}
-      <h3 id="way-title">怎么传</h3>${options('way', [['table', '一台手机', '坐在一起轮着传'], ['link', '发链接', '在群里一人接一手']], taleWay)}
+      <h3 id="way-title">怎么传</h3>${options('way', [['lone', '一个人', '甲和乙来接'], ['table', '一台手机', '坐一起轮着传'], ['link', '发链接', '群里一人一手']], taleWay, 'three')}
+      <div class="opt" data-for="lone"><div class="talk"><p class="c1">${face(1, 'good')}<span><b>甲</b>性子急，瞄一眼就写，还爱添话</span></p><p class="c2">${face(2, 'calm')}<span><b>乙</b>一板一眼，看不懂就数图形</span></p></div>
+        <h3 id="first-title">谁起头</h3>${options('first', [['me', '我起头', '传到最后看歪没歪'], ['bot', '甲起头', '词先不告诉你']], going && N.alone(old) && old.bots[0] === 0 ? 'bot' : 'me')}
+        ${meField()}</div>
       <div class="opt" data-for="table"><h3 id="heads-title">几个人</h3>${options('heads', [2, 3, 4, 5, 6].map(n => [n, n + ' 人']), heads, 'five')}
-        <h3>按座位顺序写名字，可以不写</h3><div class="names">${M.NICK.map((d, i) => `<input type="text" id="name-${i}" maxlength="${M.CROWD.len}" autocomplete="off" aria-label="第 ${i + 1} 个人的名字" placeholder="${d}" value="${esc(names[i] || '')}">`).join('')}</div></div>
+        <h3>按座位顺序写名字，可以不写</h3><div class="names">${M.NICK.map((d, i) => `<input type="text" id="name-${i}" maxlength="${M.CROWD.len}" autocomplete="off" aria-label="第 ${i + 1} 个人的名字" placeholder="${d}" value="${esc(names[i] || '')}">`).join('')}</div>
+        <h3 id="extra-title">要不要机器也来</h3>${options('extra', [[0, '就我们几个'], [1, '甲也来接', '坐在最后一位']], extra)}</div>
       <h3 id="hands-title">一共传几手</h3>${options('hands', N.HANDS.map(h => [h, h + ' 手', `${h / 2} 幅画`]), 6, 'three')}<p class="note" id="hands-note" aria-live="polite"></p>
-      <div class="opt" data-for="table"><h3 id="pace-title">每幅限时</h3>${options('pace', [[1, '45 秒'], [2, '90 秒']], old ? old.pace : 1)}</div>
+      <div class="opt" data-for="table lone"><h3 id="pace-title">每幅限时</h3>${options('pace', [[1, '45 秒'], [2, '90 秒']], old ? old.pace : 1)}</div>
       <p class="note bad" id="names-note" aria-live="polite"></p>
       <div class="foot"><button${going || held && !hand.sent ? '' : ' class="main"'} id="go-tale"></button>${shelf.length ? `<button id="tales">传画册（${shelf.length} 条）</button>` : ''}<button id="home">回首页</button></div></section>`);
     const $ = id => document.getElementById(id), val = n => app.querySelector(`[name=${n}]:checked`).value;
     const check = () => {
-      const way = taleWay = val('way'), table = way === 'table', n = +val('heads'), can = table ? N.lengths(n) : N.HANDS, who = M.parseNames(M.NICK.slice(0, n).map((_, i) => $('name-' + i).value));
-      app.querySelectorAll('.opt').forEach(e => { e.hidden = e.dataset.for !== way; }); M.NICK.forEach((_, i) => { $('name-' + i).hidden = i >= n; });
+      const way = taleWay = val('way'), table = way === 'table', solo = way === 'lone', n = +val('heads'), full = n === N.CROWD.max; if (full) app.querySelector('[name=extra][value="0"]').checked = true; app.querySelector('[name=extra][value="1"]').disabled = full;
+      const bot = table && val('extra') === '1', seats = solo ? 3 : n + bot, can = way === 'link' ? N.HANDS : N.lengths(seats), who = M.parseNames([...M.NICK.slice(0, n).map((_, i) => $('name-' + i).value), ...bot ? ['甲'] : []]);
+      app.querySelectorAll('.opt').forEach(e => { e.hidden = !e.dataset.for.split(' ').includes(way); }); M.NICK.forEach((_, i) => { $('name-' + i).hidden = i >= n; });
       N.HANDS.forEach(h => { app.querySelector(`[name=hands][value="${h}"]`).disabled = !can.includes(h); }); if (!can.includes(+val('hands'))) app.querySelector(`[name=hands][value="${can[0]}"]`).checked = true;
-      const total = +val('hands'), times = Math.ceil(total / n);
-      $('hands-note').textContent = !table ? '每人画的时候有 90 秒。最后一手做完，就能把整条发回群里。' : `${times > 1 ? n * times === total ? `每人轮到 ${times} 次。` : `有人会轮到 ${times} 次。` : '每人一次。'}${can.length < N.HANDS.length ? '灰掉的几种，要么轮不到每个人，要么最后又回到知道词的人手里。' : ''}`;
-      $('names-note').textContent = table ? who.error : ''; const b = $('go-tale'); b.disabled = table && !!who.error; b.textContent = table ? `开始，交给${who.names[0]}起头` : '我来起头'; delete b.dataset.armed;
-      return { table, names: who.names, total, pace: table ? +val('pace') : 2 };
+      const total = +val('hands'), times = Math.ceil(total / seats), mine = val('first') === 'me', turns = Array.from({ length: total }, (_, i) => i % 3).filter(i => i === (mine ? 0 : 1)).length;
+      $('hands-note').textContent = solo ? `你做 ${turns} 手，其余甲和乙来。4 手轮不开，所以灰掉。` : !table ? '每人画的时候有 90 秒。最后一手做完，就能把整条发回群里。' : `${times > 1 ? seats * times === total ? `每人轮到 ${times} 次。` : `有人会轮到 ${times} 次。` : '每人一次。'}${can.length < N.HANDS.length ? '灰掉的几种，要么轮不到每个人，要么最后又回到知道词的人手里。' : ''}`;
+      $('names-note').textContent = table ? who.error : ''; const b = $('go-tale'); b.disabled = table && !!who.error; b.textContent = solo ? mine ? '开始，我来起头' : '开始，让甲起头' : table ? `开始，交给${who.names[0]}起头` : '我来起头'; delete b.dataset.armed;
+      return { way, names: who.names, bots: bot ? [n] : [], total, pace: way === 'link' ? 2 : +val('pace'), first: mine };
     };
     app.querySelectorAll('[type=radio]').forEach(i => { i.onchange = check; });
     app.querySelectorAll('[id^=name-]').forEach(i => { i.oninput = () => { write(NAMES_KEY, JSON.stringify(M.NICK.map((_, k) => $('name-' + k).value))); check(); }; });
     if (going) $('on').onclick = guarded(() => tableNext(old)); if (held) $('held').onclick = guarded(() => did ? handOver(hand) : handNext(hand));
-    if (shelf.length) $('tales').onclick = guarded(openTales); $('home').onclick = guarded(home); check();
+    if (shelf.length) $('tales').onclick = guarded(openTales); $('home').onclick = guarded(home); wireMe(); check();
     $('go-tale').onclick = guarded(() => {
-      const b = $('go-tale'), drop = taleWay === 'table' ? going : owing(hand);
-      if (drop && !b.dataset.armed) { b.dataset.armed = 1; b.textContent = taleWay === 'table' ? '再点一次，放弃没传完的那条' : '再点一次，放弃我手上那一手'; return say(b.textContent); }
-      const o = check(); if (b.disabled) return; markSeen(); const c = N.create({ total: o.total, pace: o.pace, ...o.table && { names: o.names } }); taleKeep(c); if (o.table) tableNext(c); else handNext(c);
+      const b = $('go-tale'), drop = taleWay === 'link' ? owing(hand) : going;
+      if (drop && !b.dataset.armed) { b.dataset.armed = 1; b.textContent = taleWay === 'link' ? '再点一次，放弃我手上那一手' : '再点一次，放弃没传完的那条'; return say(b.textContent); }
+      const o = check(); if (b.disabled) return; markSeen(); const c = o.way === 'lone' ? N.lone({ ...o, me: read(ME_KEY, '') }) : N.create({ total: o.total, pace: o.pace, ...o.way === 'table' && { names: o.names, bots: o.bots } }); taleKeep(c); if (c.names) tableNext(c); else handNext(c);
     });
   }
   /* 起头：抽一个词，也可以自己写。 */
+  const anyStart = not => { let w; do w = N.STARTS[Math.floor(Math.random() * N.STARTS.length)]; while (w === not); return w; };
   function taleWord(c, go) {
-    const draw = () => { let w; do w = N.STARTS[Math.floor(Math.random() * N.STARTS.length)]; while (w === c.typed); return w; }; if (!c.typed) { c.typed = draw(); taleKeep(c); }
-    page(`<section class="page" data-tale><p class="note">第 1 手，共 ${c.total} 手</p><h2 tabindex="-1">你来起头：传什么？</h2><p>抽到什么画什么，也可以改成自己想的。${c.names ? '别让旁边的人看见。' : ''}</p>
+    const draw = () => anyStart(c.typed); if (!c.typed) { c.typed = draw(); taleKeep(c); }
+    page(`<section class="page" data-tale><p class="note">第 1 手，共 ${c.total} 手</p><h2 tabindex="-1">你来起头：传什么？</h2><p>抽到什么画什么，也可以改成自己想的。${c.names && !N.alone(c) ? '别让旁边的人看见。' : ''}</p>
       <input type="text" id="said" maxlength="${N.LEN}" autocomplete="off" aria-label="起头的词，最多 ${N.LEN} 个字" value="${esc(c.typed)}"><button id="other">换一个</button>
       <p class="note">点了就倒数，然后有 ${45 * c.pace} 秒来画，最多 ${N.CAP} 件图元。</p>
       <div class="foot"><button class="main" id="ok">就它了，开始画</button><button id="home">${c.names ? '先到这里' : '回首页'}</button></div></section>`);
@@ -663,12 +670,14 @@
 
   /* ---- 一台手机轮着传：每一手之间都有交接页 ---- */
   function tableNext(c, took) {
-    const { stage, who, k, cue } = N.turn(c), name = c.names[who]; people = c.names.map((n, i) => ({ name: n, mark: MARKS[i] })); onOther = null; const relock = () => tableNext(c);
+    const { stage, who, k, cue } = N.turn(c), name = c.names[who]; people = c.names.map((n, i) => ({ name: n, mark: MARKS[i] })); onOther = null; const relock = () => tableNext(c), solo = N.alone(c);
+    if (N.isBot(c)) return botTurn(c);
     if (stage === 'done') {
-      const r = N.of(c, today()); write(TALES, JSON.stringify(N.put(tales(), r))); write(TALE, 'null');
+      const r = N.of(c, today()); write(TALES, JSON.stringify(N.put(tales(), r))); write(TALE, 'null'); if (solo) return taleShow(r.id, { fresh: true, crew: c });
       page(`<section class="page pass" data-tale><h2 tabindex="-1">传完了，<strong>大家一起看</strong></h2><p>把手机放到中间，从起头的词开始，一手一手翻。</p><div class="foot"><button class="main" id="look">从头看</button></div></section>`);
       document.getElementById('look').onclick = guarded(() => taleShow(r.id, { fresh: true, crew: c })); return;
     }
+    if (solo) return loneNext(c);
     if (took !== k) {
       page(`<section class="page pass" data-tale><p class="note">${handName(k)}，共 ${c.total} 手</p><h2 tabindex="-1">请交给<strong class="c${who}">${MARKS[who]} ${esc(name)}</strong></h2>
         <p>${stage === 'word' ? '接手后抽一个词，画出来。' : c.draft ? '接手后马上接着画，时间会继续走。' : stage === 'draw' ? k ? '接手后会看到一句话，把它画出来。' : '接手后把刚才的词画出来。' : '接手后会看到一幅画，写下你觉得是什么。'}其他人先别看，也别提示。${k >= c.names.length ? '再轮到你时，只管眼前这一张。' : ''}</p>
@@ -683,6 +692,22 @@
       document.getElementById('draw').onclick = guarded(drawIt); return onHidden(relock);
     }
     page(`<section class="page" data-tale>${writeForm(c, '')}<div class="foot"><button class="main" id="ok">写好了，传下去</button></div></section>`); wireWrite(c, relock); onHidden(relock);
+  }
+
+  /* 轮到甲或乙：先摆出它在忙的样子，再让它做，做完往下走。机器做的不给人看，免得漏底。 */
+  function botTurn(c) {
+    const { stage, k, who } = N.turn(c), s = SEAT.findIndex(p => p.name === c.names[who]), eager = s === 1, busy = stage === 'write' ? eager ? '瞄了一眼画，已经在写了……' : '把画从头看到尾，正在写……' : eager ? '三下两下，正在画……' : '一件一件摆，正在画……';
+    page(`<section class="page pass" data-tale data-bot><p class="note">${handName(k)}，共 ${c.total} 手</p><div class="doing c${s}">${face(s, 'so')}<h2 tabindex="-1">${esc(c.names[who])}${busy}</h2></div></section>`); const here = app.querySelector('[data-bot]');
+    setTimeout(() => { if (!here.isConnected) return; if (!N.botHand(c, anyStart())) return home(); taleKeep(c); tableNext(c); }, 900);
+  }
+  /* 一个人玩：没有别人要防，不用交接页，直接做自己这一手。 */
+  function loneNext(c) {
+    const { stage, k, who, cue } = N.turn(c), next = () => tableNext(c), drawIt = () => taleDraw(c, who, { end: next }), s = k ? SEAT.findIndex(p => p.name === c.s[k - 1].n) : 0;
+    if (stage === 'word') return taleWord(c, drawIt); if (c.draft) return drawIt();
+    const from = `<div class="talk"><p class="c${s}">${face(s, 'good')}<span><b>${SEAT[s].name}：</b>${stage === 'draw' ? s === 1 ? '我看明白了，就是这个！' : '我看到什么就写什么。' : s === 1 ? '画好了，一看就懂吧？' : '我照着字画的。'}</span></p></div>`;
+    if (stage === 'write') { page(`<section class="page" data-tale>${writeForm(c, '')}${from}<div class="foot"><button class="main" id="ok">写好了，传下去</button><button id="home">先到这里</button></div></section>`); wireWrite(c, next); }
+    else { page(`<section class="page" data-tale><p class="note">${handName(k)}，共 ${c.total} 手</p><h2 tabindex="-1">把这句话画出来</h2><p class="phrase">${esc(cue)}</p>${k ? from : ''}<p>最多 ${N.CAP} 件图元，${45 * c.pace} 秒。</p><div class="foot"><button class="main" id="draw">开始画</button><button id="home">先到这里</button></div></section>`); document.getElementById('draw').onclick = guarded(drawIt); }
+    document.getElementById('home').onclick = guarded(home);
   }
 
   /* ---- 发链接接龙：每人在自己手机上做一手，再把链接传下去 ---- */
@@ -714,21 +739,24 @@
 
   /* ---- 摊开看：一手一手翻，翻完说歪在哪里，挑出最离谱的一手 ---- */
   function taleShow(id, { fresh, crew, last } = {}) {
-    const r = tales().find(x => x.id === id); if (!r) return openTales(); onOther = null; people = SEAT; const n = r.s.length, v = N.verdict(r), end = N.last(r), who = i => `<b class="c${N.seatOf(r, i)}">${esc(N.whoOf(r, i))}</b>`; let at = fresh ? 0 : n;
+    const r = tales().find(x => x.id === id); if (!r) return openTales(); onOther = null; people = SEAT; const n = r.s.length, v = N.verdict(r), end = N.last(r), who = i => `<b class="c${N.seatOf(r, i)}">${esc(N.whoOf(r, i))}</b>`, why = []; let at = fresh ? 0 : n;
+    /* 机器那几手的理由要现算，翻到哪手算哪手；翻旧的就一手手补上，免得页面卡住。 */
+    const tell = i => { if (why[i] === undefined && (why[i] = N.whyOf(r, i))) app.querySelector(`[data-hand="${i}"]`).insertAdjacentHTML('beforeend', `<small class="why">${esc(r.s[i].n)}怎么想的：${esc(why[i])}。</small>`); return why[i]; };
     page(`<section class="page" data-tale><p class="note">${dateOf(r.d)}，传了 ${n} 手</p><h2 tabindex="-1">越传越歪</h2>
       <ol class="hands"><li><small>起头的词</small><p class="phrase">${esc(r.w)}</p></li>${r.s.map((h, i) => `<li data-hand="${i}" tabindex="-1"${i < at ? '' : ' hidden'}><small>第 ${i + 1} 手${h.n ? '，' + who(i) : ''}${h.p ? '画成了' : '看成了'}</small>${h.p ? plain(N.ink(h.p), N.seatOf(r, i)) : `<p class="phrase">${esc(h.t)}</p>`}</li>`).join('')}</ol>
       <div id="end"${at < n ? ' hidden' : ''}><h2 id="verdict">${v.name}</h2><p>${quoted(r.w)}传到最后，成了${quoted(end)}。${v.bend ? `从${quoted(v.bend[0])}到${quoted(v.bend[1])}这一步，一个字都对不上了：${who(v.bend[2] - 1)}画的，${who(v.bend[3] - 1)}写的。` : ''}</p>
-        <h3 id="worst-title">商量一下，哪一手最离谱？</h3>${options('worst', r.s.map((h, i) => [i, `第 ${i + 1} 手`, h.n ? esc(h.n) : h.p ? '画' : '写']), r.x === undefined ? '' : r.x, 'four')}</div>
+        <h3 id="worst-title">${crew && N.alone(crew) ? '你觉得' : '商量一下，'}哪一手最离谱？</h3>${options('worst', r.s.map((h, i) => [i, `第 ${i + 1} 手`, h.n ? esc(h.n) : h.p ? '画' : '写']), r.x === undefined ? '' : r.x, 'four')}</div>
       <div class="foot stick" id="turning"${at < n ? '' : ' hidden'}><button class="main" id="unfold">看第 1 手</button></div>
-      <div class="foot" id="after"${at < n ? ' hidden' : ''}>${crew ? '<button class="main" id="again">再来一条，换个人起头</button>' : ''}<button${crew ? '' : ' class="main"'} id="copy">${last ? '把整条发回群里' : '复制链接，发给朋友看'}</button><input id="link" type="text" readonly hidden aria-label="整条的链接，长按可复制"><button id="poster">存成一张图</button><button id="shelf">传画册</button>${fresh ? '' : '<button id="drop">从传画册里删掉</button>'}<button id="home">回首页</button></div></section>${posterBox}`);
+      <div class="foot" id="after"${at < n ? ' hidden' : ''}>${crew ? `<button class="main" id="again">再来一条，${N.alone(crew) ? crew.bots[0] ? '换甲起头' : '换我起头' : '换个人起头'}</button>` : ''}<button${crew ? '' : ' class="main"'} id="copy">${last ? '把整条发回群里' : '复制链接，发给朋友看'}</button><input id="link" type="text" readonly hidden aria-label="整条的链接，长按可复制"><button id="poster">存成一张图</button><button id="shelf">传画册</button>${fresh ? '' : '<button id="drop">从传画册里删掉</button>'}<button id="home">回首页</button></div></section>${posterBox}`);
     const $ = i => document.getElementById(i);
     $('unfold').onclick = () => {
-      const e = app.querySelector(`[data-hand="${at++}"]`); e.hidden = false; const done = at === n; Z.play(done ? 'good' : 'drop'); $('unfold').textContent = `看第 ${at + 1} 手`;
-      if (done) { $('end').hidden = $('after').hidden = false; $('turning').hidden = true; if (v.name !== '还沾点边') burst(); say(`${N.whoOf(r, n - 1)}看成了${end}。${v.name}`); } else say(`${N.whoOf(r, at - 1)}${r.s[at - 1].p ? '画成了，' + describe(N.ink(r.s[at - 1].p)) : '看成了' + r.s[at - 1].t}`);
+      const e = app.querySelector(`[data-hand="${at++}"]`), think = tell(at - 1), more = think ? `。${think}` : ''; e.hidden = false; const done = at === n; Z.play(done ? 'good' : 'drop'); $('unfold').textContent = `看第 ${at + 1} 手`;
+      if (done) { $('end').hidden = $('after').hidden = false; $('turning').hidden = true; if (v.name !== '还沾点边') burst(); say(`${N.whoOf(r, n - 1)}看成了${end}${more}。${v.name}`); } else say(`${N.whoOf(r, at - 1)}${r.s[at - 1].p ? '画成了，' + describe(N.ink(r.s[at - 1].p)) : '看成了' + r.s[at - 1].t}${more}`);
       (done ? $('end') : e).scrollIntoView({ block: done ? 'start' : 'center', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
     };
+    if (!fresh) { const list = app.querySelector('.hands'), fill = i => { if (i < n && list.isConnected) { tell(i); setTimeout(fill, 0, i + 1); } }; setTimeout(fill, 50, 0); }
     app.querySelectorAll('[name=worst]').forEach(i => { i.onchange = () => { r.x = +i.value; write(TALES, JSON.stringify(N.blame(tales(), id, r.x))); say(`最离谱的是第 ${r.x + 1} 手`); }; });
-    if (crew) $('again').onclick = guarded(() => { const c = N.create({ total: crew.total, pace: crew.pace, names: [...crew.names.slice(1), crew.names[0]] }); taleKeep(c); tableNext(c); });
+    if (crew) $('again').onclick = guarded(() => { const c = N.anew(crew); taleKeep(c); tableNext(c); });
     $('copy').onclick = guarded(() => copyOut(taleLink({ total: n, w: r.w, s: r.s }), $('copy'), $('link')));
     $('poster').onclick = guarded(() => { const css = getComputedStyle(document.documentElement), ink = MARKS.map((_, i) => css.getPropertyValue('--s' + i).trim()), star = i => r.x === i ? '★ ' : ''; showPoster({ title: `“${r.w}”传成“${end}”`, lines: [[{ text: `越传越歪，${n} 手，${v.name}`, color: '#17263a' }]], cells: r.s.flatMap((h, i) => h.p ? [{ pieces: N.ink(h.p), color: ink[N.seatOf(r, i)], word: `${star(i)}照“${i ? r.s[i - 1].t : r.w}”画`, note: `${star(i + 1)}${N.whoOf(r, i + 1)}看成“${r.s[i + 1].t}”` }] : []), inks: ink, cols: 2, foot: signoff() }, '越传越歪'); });
     $('shelf').onclick = guarded(openTales); $('home').onclick = guarded(home); if (!fresh) wireDrop(TALES, tales, id, openTales);

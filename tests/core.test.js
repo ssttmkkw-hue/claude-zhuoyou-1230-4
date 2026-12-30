@@ -1012,3 +1012,39 @@ test('越传越歪：歪成什么样说的是真的；传画册不重复、坏�
   const { data, news } = P18.merge({ tales: [q] }, P18.read(P18.pack({ tales: [r, q] }, '20270103')).data); assert.deepEqual(data.tales, [r, q]); assert.deepEqual(P18.tell(news), ['传画册多 1 条']); assert.deepEqual(P18.tell(P18.merge(data, { tales: [r] }).news), []);
   const same = talk(['猫'], { names: undefined }); same.s.forEach((h, i) => { h.n = i % 2 ? '小明' : ''; }); assert.deepEqual([0, 1, 2, 3].map(i => [N25.whoOf(same, i), N25.seatOf(same, i)]), [['第 1 手', 0], ['小明', 1], ['第 3 手', 2], ['小明', 1]]);
 });
+
+/* ---- 第 26 轮：甲和乙也来接手 ---- */
+const X26 = require('../js/mimic.js'), roll26 = seed => { let s = seed; return n => (s = s * 48271 % 2147483647) % n; };
+const scrawl = r => Array.from({ length: 1 + r(N25.CAP) }, (_, i) => S.clamp({ id: i + 1, shape: S.SHAPE_IDS[r(5)], x: r(13) / 2, y: r(13) / 2, size: 1 + r(9) / 2, rot: 45 * r(8) }));
+test('甲和乙接手：想得到的东西都会画，起头的词都认得几个字，什么画什么字都交得出合规矩的一手', () => {
+  for (const [k, l] of X26.hints()) { assert.ok(l.length >= 1 && l.length <= 2, k); for (const n of l) assert.ok(X26.things().has(n), k + '=' + n); }
+  for (const w of N25.STARTS) for (const who of [0, 1]) { const { pieces, why } = X26.sketch(w, who); assert.doesNotMatch(why, /没有一个字会画/, w); const p = require('../js/match.js').packPics([pieces]); assert.deepEqual(N25.ink(p), pieces, w + '：存进链接再读回来要原样'); }
+  const r = roll26(26), chars = [...'猫狗的倒立会飞胖三两个圆线<&>📺呵哈 躺月亮小人 abc。']; for (let i = 0; i < 40; i++) {
+    const text = N25.tidyText(Array.from({ length: 1 + r(10) }, () => chars[r(chars.length)]).join('')) || '猫', d = X26.sketch(text, i % 2); assert.deepEqual(N25.ink(require('../js/match.js').packPics([d.pieces])), d.pieces, text);
+    const ps = scrawl(r), s = X26.see(ps, i % 2); assert.ok(s.text && s.text === N25.tidyText(s.text), s.text); assert.ok(s.why);
+  }
+});
+test('甲和乙接手：只看眼前这一手，起头的词和更早的手换掉也一样；同一手做几遍都一样', () => {
+  const mk = (w, t) => { const c = N25.lone({ total: 8, pace: 1, first: true }); assert.ok(N25.begin(c, w)); assert.ok(N25.add(c, dot(2, 'rect'))); return { c, t }; };
+  const a = mk('加班').c, b = mk('外星人来了').c; assert.ok(N25.botHand(a)); assert.ok(N25.botHand(b)); assert.equal(a.s[1].t, b.s[1].t); a.s[1].t = b.s[1].t = '倒立的小猫'; b.s[0].p = require('../js/match.js').packPics([dot(4)]);
+  assert.ok(N25.botHand(a)); assert.ok(N25.botHand(b)); assert.equal(a.s[2].p, b.s[2].p); assert.equal(N25.isBot(a), false); assert.equal(N25.botHand(a), false, '轮到人时机器不插手');
+  const ps = scrawl(roll26(5)); assert.deepEqual(X26.see(ps, 0), X26.see(ps.map(p => ({ ...p })), 0)); assert.deepEqual(X26.act('write', ps, 1), X26.see(ps, 1));
+});
+test('甲和乙接手：乙画的乙都认得回来，摆歪摆倒也看得出；甲只瞄三件；看不懂就照直说', () => {
+  for (const n of X26.things().keys()) assert.equal(X26.see(X26.sketch(n, 1).pieces, 1).text.includes(n), true, n);
+  assert.equal(X26.see(X26.sketch('打瞌睡的猫', 1).pieces, 1).text, '歪倒的小猫'); assert.equal(X26.see(X26.sketch('倒立的冰淇淋', 1).pieces, 1).text, '倒立的冰淇淋'); assert.equal(X26.see(X26.sketch('会飞的房子', 1).pieces, 1).text, '会飞的房子'); assert.equal(X26.see(X26.sketch('戴帽子的鱼', 1).pieces, 1).text, '帽子和小鱼');
+  const five = X26.sketch('大象', 1).pieces, big = five.slice().sort((a, b) => b.size - a.size || a.id - b.id); assert.ok(five.length > 3); assert.match(X26.see(five, 0).why, /只瞄了最大的三件/); assert.doesNotMatch(X26.see(five, 1).why, /只瞄/); assert.ok(big.length);
+  assert.equal(X26.see([{ id: 1, shape: 'arc', x: 1, y: 1, size: 1, rot: 0 }], 1).text, '一条弧'); const q = X26.sketch('两个圆三条线', 1).pieces; assert.deepEqual(['circle', 'line'].map(s => q.filter(p => p.shape === s).length), [2, 3]);
+  const f = X26.sketch('呵呵', 0); assert.match(f.why, /没有一个字会画/); assert.ok(f.pieces.length); assert.equal(X26.sketch('胖成球的小鸟', 1).pieces[0].size, 5); assert.doesNotMatch(X26.sketch('胖猫和胖狗', 1).why, /大圆/, '没画的不能说画了');
+});
+test('一个人玩越传越歪：两种起头都传得完，自己从不连着做，最后一手不是起头的人；理由对得上才说；存档核对机器座位', () => {
+  for (const total of [6, 8]) for (const first of [true, false]) {
+    const c = N25.lone({ total, pace: 1, me: '小明', first }); assert.ok(N25.alone(c)); assert.equal(N25.isBot(c), !first); const mine = []; if (first) N25.begin(c, '打瞌睡的猫');
+    while (N25.turn(c).stage !== 'done') { const k = c.s.length; assert.deepEqual(N25.resume(JSON.parse(JSON.stringify(c))), c); if (N25.isBot(c)) assert.ok(N25.botHand(c, '加班')); else { mine.push(k); assert.ok(N25.add(c, N25.turn(c).stage === 'draw' ? dot(3) : '皇冠')); } }
+    assert.equal(c.w, first ? '打瞌睡的猫' : '加班'); assert.ok(mine.length >= 2 && mine.every((k, i) => !i || k - mine[i - 1] === 3)); assert.deepEqual(new Set(mine.map(N25.drawn)).size, 2, '画和写都轮得到'); assert.notEqual(c.s[total - 1].n, c.s[0].n);
+    const r = N25.of(c, '20261231'), back = N25.unpack(N25.pack(c)); r.s.forEach((h, i) => { assert.equal(!!N25.whyOf(r, i), h.n !== '小明'); assert.equal(N25.whyOf(back, i), N25.whyOf(r, i)); }); assert.equal(N25.whyOf({ ...r, s: r.s.map(h => h.t ? { ...h, t: '随便写的' } : h) }, first ? 1 : 3), '');
+    const next = N25.anew(c); assert.equal(N25.isBot(next), first); assert.deepEqual([next.total, next.s.length, next.names.includes('小明')], [total, 0, true]);
+  }
+  assert.equal(N25.lone({ total: 6, pace: 1, me: '甲' }).names[0], '我', '不和机器重名'); const t = N25.create({ total: 4, names: ['一', '二', '三', '甲'], bots: [3] }), u = N25.anew(t); assert.deepEqual([u.names, u.bots], [['二', '三', '甲', '一'], [2]]); assert.equal(N25.alone(t), false);
+  for (const bots of [[], [4], [0], [3, 3], 'x', [0, 1, 2, 3]]) assert.equal(N25.resume({ ...t, bots }), null, JSON.stringify(bots)); assert.equal('bots' in N25.create({ total: 4, names: ['一', '二'] }), false);
+});

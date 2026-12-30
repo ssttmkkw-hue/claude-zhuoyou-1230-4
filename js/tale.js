@@ -1,10 +1,10 @@
 /* 越传越歪：一个词照着画，画再让下一个人写成字，字又照着画……传完摊开看歪成了什么样。
-   一台手机轮着传，或把整条做成链接在群里接龙。没有对错也不计分，所以不用机器来判。纯函数，不碰界面和存储。
+   一台手机轮着传，或把整条做成链接在群里接龙；人不够就让甲和乙也接几手（见 mimic.js），一个人也能玩。没有对错也不计分，所以不用机器来判。纯函数，不碰界面和存储。
    一条为 { w: 起头的词, s: [{ n: 名字, p: 压缩后的画 } 或 { n, t: 写的字 }] }，单数手画、双数手写，总手数是双数，所以最后一定是字。
    链接为 #p=版本.总手数.词.名字.内容.名字.内容……，字打散成字母和数字，只为了不让人一眼看出来，防不了存心去拆的人。 */
 (function (root) {
   'use strict';
-  const QH = root.QH || {}, M = QH.match || require('./match.js'), W = QH.words || require('./words.js'), E = QH.pact || require('./pact.js');
+  const QH = root.QH || {}, M = QH.match || require('./match.js'), W = QH.words || require('./words.js'), E = QH.pact || require('./pact.js'), X = QH.mimic || require('./mimic.js');
   const VERSION = 1, HANDS = [4, 6, 8], CAP = 6, LEN = 10, MAX = 60, CROWD = { min: 2, max: 6 }; // 可以传几手，每幅最多几件，一次最多写几个字，册子留几条
   const STARTS = [...W.WILD, ...W.ODD];
   /* 整理写的字：去掉看不见的字符，空白并成一个，太长截短。 */
@@ -21,8 +21,8 @@
   const lengths = people => HANDS.filter(h => h >= people && (h - 1) % people !== 0);
 
   /* ---- 正在传的一条 ----
-     { total, w, s, pace, names: 按座位的名字（一台手机轮着传才有）, from: 从哪条链接接来的, draft: 画到一半的存档, typed: 写到一半的字 } */
-  const create = ({ total, pace = 1, names, w = '', s = [], from = '' }) => ({ total, pace, ...names && { names: names.slice() }, w, s: s.slice(), from, draft: null, typed: '' });
+     { total, w, s, pace, names: 按座位的名字（一台手机轮着传才有）, bots: 由甲或乙接手的座位（没有就不写）, from: 从哪条链接接来的, draft: 画到一半的存档, typed: 写到一半的字 } */
+  const create = ({ total, pace = 1, names, bots, w = '', s = [], from = '' }) => ({ total, pace, ...names && { names: names.slice() }, ...names && bots && bots.length && { bots: bots.slice() }, w, s: s.slice(), from, draft: null, typed: '' });
   /* 现在该做什么：word 起头，draw 画，write 写，done 传完了。who 是座位，一台手机轮着传才有意义。 */
   function turn(c) {
     const k = c.s.length, stage = k >= c.total ? 'done' : !c.w ? 'word' : drawn(k) ? 'draw' : 'write';
@@ -35,12 +35,32 @@
     const n = c.names ? c.names[who] : tidyName(name), h = stage === 'draw' ? { n, p: M.packPics([value]) } : { n, t: tidyText(value) };
     if (!isHand(h, k)) return false; c.s.push(h); c.draft = null; c.typed = ''; return true;
   }
+  /* 一个人玩：甲和乙坐在两边，谁起头谁排第一，从头到尾挨着的两手都不是同一个。名字和机器重了就写“我”。 */
+  function lone({ total, pace, me = '', first = true }) { me = tidyName(me); if (!me || X.NAMES.includes(me)) me = '我'; return create({ total, pace, names: first ? [me, ...X.NAMES] : [X.NAMES[0], me, X.NAMES[1]], bots: first ? [1, 2] : [0, 2] }); }
+  const alone = c => !!c.names && !!c.bots && c.names.length - c.bots.length === 1;
+  const isBot = c => { const { stage, who } = turn(c); return stage !== 'done' && !!c.bots && c.bots.includes(who); };
+  /* 轮到机器就让它做一手，只把眼前这一手给它看。轮到它起头时，词由 w 给。 */
+  function botHand(c, w) {
+    if (!isBot(c)) return false; if (turn(c).stage === 'word' && !begin(c, w)) return false;
+    const { stage, who, cue } = turn(c), seat = X.NAMES.indexOf(c.names[who]), r = X.act(stage, cue, seat); return add(c, stage === 'draw' ? r.pieces : r.text);
+  }
+  /* 再来一条：一个人玩就换另一边起头，几个人玩就往后挪一位。 */
+  function anew(c) {
+    if (alone(c)) { const me = c.names.findIndex((_, i) => !c.bots.includes(i)); return lone({ total: c.total, pace: c.pace, me: c.names[me], first: me !== 0 }); }
+    const n = c.names.length; return create({ total: c.total, pace: c.pace, names: [...c.names.slice(1), c.names[0]], bots: c.bots && c.bots.map(i => (i + n - 1) % n) });
+  }
+  /* 甲或乙为什么这么画、这么写。照原样重算一遍，对得上才说；对不上（比如是真人叫这个名字）返回空串。 */
+  function whyOf(r, i) {
+    const h = r.s[i], seat = X.NAMES.indexOf(h.n); if (seat < 0) return '';
+    const x = drawn(i) ? X.act('draw', i ? r.s[i - 1].t : r.w, seat) : X.act('write', ink(r.s[i - 1].p), seat); return (drawn(i) ? M.packPics([x.pieces]) === h.p : x.text === h.t) ? x.why : '';
+  }
   /* 退回自己刚做的那一手，重做。 */
   function back(c) { if (!c.s.length) return false; c.s.pop(); c.draft = null; c.typed = ''; return true; }
   /* 读回存着的进度；坏了返回 null。 */
   function resume(c) {
     if (!c || !HANDS.includes(c.total) || ![1, 2].includes(c.pace) || !Array.isArray(c.s) || c.s.length > c.total || !c.s.every(isHand) || !(c.w === '' ? !c.s.length : isText(c.w))) return null;
     if (c.names !== undefined && !(Array.isArray(c.names) && c.names.length >= CROWD.min && c.names.length <= CROWD.max && c.names.every(n => isName(n) && n) && new Set(c.names).size === c.names.length && lengths(c.names.length).includes(c.total) && c.s.every((h, i) => h.n === c.names[i % c.names.length]))) return null;
+    if (c.bots !== undefined && !(c.names && Array.isArray(c.bots) && c.bots.length && c.bots.length < c.names.length && new Set(c.bots).size === c.bots.length && c.bots.every(i => X.NAMES.includes(c.names[i])))) return null;
     const draft = c.draft && Array.isArray(c.draft.acts) && Number.isFinite(c.draft.t) ? c.draft : null;
     return { ...create({ ...c, s: c.s.map(neat), from: typeof c.from === 'string' ? c.from : '' }), draft, typed: typeof c.typed === 'string' ? c.typed.slice(0, 40) : '', ...c.sent && { sent: 1 } };
   }
@@ -82,7 +102,7 @@
   const put = (list, r) => list.some(x => x.id === r.id) ? list : [...list, r].slice(-MAX);
   const blame = (list, id, x) => list.map(r => r.id === id ? { ...r, x } : r);
   const merge = (a, b) => E.merge(a, b, MAX);
-  const api = { HANDS, CAP, LEN, MAX, CROWD, STARTS, tidyText, tidyName, ink, drawn, lengths, create, turn, begin, add, back, resume, pack, unpack, verdict, last, whoOf, seatOf, of, tidy, put, blame, merge };
+  const api = { HANDS, CAP, LEN, MAX, CROWD, STARTS, tidyText, tidyName, ink, drawn, lengths, create, turn, begin, add, lone, alone, isBot, botHand, anew, whyOf, back, resume, pack, unpack, verdict, last, whoOf, seatOf, of, tidy, put, blame, merge };
   root.QH = Object.assign(root.QH || {}, { tale: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
