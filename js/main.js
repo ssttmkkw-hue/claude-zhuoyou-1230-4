@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const { shapes: S, words: W, clock: K, ai: A, match: M, game: G, guide: U, recap: R, sound: Z } = window.QH;
+  const { shapes: S, words: W, clock: K, ai: A, match: M, game: G, guide: U, recap: R, poster: I, sound: Z } = window.QH;
   const app = document.getElementById('app'), live = document.getElementById('live');
   const SEAT = [{ name: '你', mark: '●' }, { name: '甲', mark: '▲' }, { name: '乙', mark: '■' }];
   const PLAYERS = [{ name: '玩家一', mark: '●' }, { name: '玩家二', mark: '▲' }]; // 同机双人
@@ -52,6 +52,10 @@
   const read = (key, or) => { try { return localStorage.getItem(key) || or; } catch { return or; } }; // 读不到就当没有
   const write = (key, v) => { try { localStorage.setItem(key, v); } catch { /* 存不进就只用这一次 */ } };
   const BANK_KEY = 'quhua.bank', NAMES_KEY = 'quhua.names';
+  /* 近来玩过的词组，由远到近。记词组的 id，题库增补后也不会错位。 */
+  const RECENT = 'quhua.recent';
+  const recent = () => { try { return JSON.parse(read(RECENT, '[]')).map(id => W.GROUPS.findIndex(g => g.id === id)).filter(i => i >= 0); } catch { return []; } };
+  const remember = i => write(RECENT, JSON.stringify([...recent().filter(x => x !== i), i].map(x => W.GROUPS[x].id)));
   const KIND = { solo: '单人', duo: '双人', party: '聚会' };
   const nowAt = m => `${KIND[m.mode]}局第 ${m.rounds.length} ${m.mode === 'party' ? '幅' : '轮'}`;
   /* 朋友发来的词库链接。读过就从地址里去掉，免得刷新后又盖掉自己写的。 */
@@ -65,7 +69,7 @@
   const RULES = {
     solo: '<h2>对甲和乙</h2><ol class="rules"><li>三人同时画。随时点开他们的画来猜，每幅先猜中得 2 分，后猜中得 1 分，没发出的分由画者扣。</li><li>甲急，有六成像就猜；乙稳，要七成半。时间快到时，两人都会猜最像的。</li><li>抢先收笔是一次押注：画有人猜中，加 1 分。但如果你猜错的次数比另外两人都多，这 1 分就拿不到，还要扣 1 分。</li><li>难度只看甲和乙让多久：这段时间他们只画不猜。慢速局里他们也慢一半，让的时间加倍。</li></ol>',
     duo: '<h2>默契挑战</h2><p>两人轮流用这台手机，各自私下画一幅，再看对方作画的回放来猜。你们是一队：五轮共十次，猜中六次是默契搭档，八次是心有灵犀，十次全中是最佳拍档。</p>',
-    party: '<h2>聚会抢答</h2><ol class="rules"><li>手机放在桌子中间，大家轮流当众画。画的人先偷看自己的词，画的时候别说话。</li><li>谁看出来了，就按写着自己名字的键，时间停住，从六个词里选一个。</li><li>前一半时间猜中，猜的人和画的人各得 2 分；之后各得 1 分。</li><li>猜错扣 1 分，这幅不能再猜，猜错的词也会划掉。</li></ol>'
+    party: '<h2>聚会抢答</h2><ol class="rules"><li>手机放在桌子中间，大家轮流当众画。画的人先偷看自己的词，画的时候别说话。对面的人看着是倒的，就点“转给对面”。</li><li>谁看出来了，就按写着自己名字的键，时间停住，从六个词里选一个。</li><li>前一半时间猜中，猜的人和画的人各得 2 分；之后各得 1 分。</li><li>猜错扣 1 分，这幅不能再猜，猜错的词也会划掉。</li></ol>'
   };
   function home() {
     busy = false;
@@ -134,7 +138,7 @@
       const armed = start.dataset.armed, c = check(); if (start.disabled) return; if (armed) start.dataset.armed = 1;
       if (c.bank) write(BANK_KEY, box.value); gift = null;
       const s = params.get('seed'), g = params.get('group'), { mode } = c;
-      begin({ mode, pace: +val('pace'), head: mode === 'solo' ? +val('head') : 0, seed: s !== null && /^\d+$/.test(s) ? +s >>> 0 : newSeed(), first: g !== null && W.GROUPS[g] ? +g : undefined, avoid: old ? old.groups : [],
+      begin({ mode, pace: +val('pace'), head: mode === 'solo' ? +val('head') : 0, seed: s !== null && /^\d+$/.test(s) ? +s >>> 0 : newSeed(), first: g !== null && W.GROUPS[g] ? +g : undefined,
         cap: mode === 'duo' ? +val('cap') || undefined : undefined, bank: c.bank, ...mode === 'party' && { names: c.names, laps: c.laps } });
     };
     $('sound').onclick = e => { Z.set(!Z.on); e.currentTarget.textContent = soundText(); Z.play('guess'); };
@@ -156,12 +160,13 @@
     } });
   }
 
-  function begin(o) { markSeen(); match = M.create(o); enter(0); }
+  function begin(o) { markSeen(); match = M.create({ ...o, avoid: recent() }); enter(0); }
   /* 存档。返回假表示别的页面已接手，本页已换成提示页，调用者不要再往下走。 */
   const keep = () => { match.rounds[roundNo] = current.save(); if (store.save(match)) return true; evict(); return false; };
   function enter(k, resumed) {
     people = peopleOf(match); holder = null;
     roundNo = k; current = M.open(match, k); busy = true; onOther = null; if (!keep()) return;
+    if (!match.bank) remember(match.groups[k]);
     if (match.mode === 'duo') return duoNext();
     if (match.mode === 'party') return partyNext(resumed);
     if (current.phase === 'preview') deal(current);
@@ -282,10 +287,11 @@
       <ol class="ranking">${rank.map(({ t, i, place }) => `<li><span>第 ${place}</span><b class="c${i}">${marked(i)}</b><b>${signed(t)}</b></li>`).join('')}</ol>
       ${memories(st, false)}
       <h2>每一幅</h2><div class="gallery">${views.map((v, k) => { const hit = v.guesses.find(g => g.word === v.answer); return `<button data-round="${k}">${picture(v.pieces, v.drawer)}<span><b>${esc(v.words[v.answer])}</b><small>${esc(people[v.drawer].name)}画，${hit ? esc(people[hit.seat].name) + '猜中' : '没人猜中'}</small></span></button>`; }).join('')}</div>
-      <div class="foot"><button class="main" id="again-new">原班人马，再来一局</button><button id="home">回首页</button></div></section>`);
+      <div class="foot"><button class="main" id="again-new">原班人马，再来一局</button><button id="poster">存一张战绩图</button><button id="home">回首页</button></div></section>${posterBox}`);
+    wirePoster(st);
     app.querySelectorAll('[data-round]').forEach(b => { b.onclick = guarded(() => { roundNo = +b.dataset.round; current = M.open(match, roundNo); partyResult(true); }); });
-    const { mode, pace, groups, bank, names: who, laps } = match;
-    document.getElementById('again-new').onclick = guarded(() => { if (!store.fresh()) return home(); begin({ mode, pace, seed: newSeed(), avoid: groups, bank, names: who, laps }); });
+    const { mode, pace, bank, names: who, laps } = match;
+    document.getElementById('again-new').onclick = guarded(() => { if (!store.fresh()) return home(); begin({ mode, pace, seed: newSeed(), bank, names: who, laps }); });
     document.getElementById('home').onclick = guarded(home);
   }
 
@@ -312,6 +318,32 @@
     };
     return `<h2>这一局的名场面</h2><div class="memories">${cards.map(c => { const [t, d] = tell[c.kind](c); return `<article class="memory" data-kind="${c.kind}">${picture(c.pieces, c.to)}<div><h3>${t}</h3><p>${d}</p><p class="note">第 ${c.k + 1} ${party ? '幅' : '轮'}${c.kind === 'miss' && !duo && (c.by || party) ? `，${secs(c.t)} 秒时${name(c.by)}看到的样子` : ''}</p></div></article>`; }).join('')}</div>`;
   }
+  /* 战绩图：每个人（单人局只有你）的画，配上词和谁猜中了。 */
+  const posterBox = '<dialog id="posterbox" aria-labelledby="poster-title"></dialog>';
+  function posterData(st) {
+    const css = getComputedStyle(document.documentElement), ink = i => css.getPropertyValue('--s' + i).trim(), name = i => people[i].name, { mode } = match;
+    const views = st.rows.map(r => M.open(match, r.k).view(0)), won = st.winners.map(name);
+    const score = st.totals.map((t, i) => ({ text: `${people[i].mark} ${name(i)} ${signed(t)}`, color: ink(i) })), lines = [];
+    if (mode === 'duo') lines.push([{ text: `默契挑战：${M.ROUNDS * 2} 次里猜中 ${st.totals[0]} 次`, color: '#17263a' }]); else for (let i = 0; i < score.length; i += 3) { const row = score.slice(i, i + 3); while (row.length < 3) row.push({ text: '', color: '#000' }); lines.push(row); }
+    const cells = mode === 'party' ? views.map(v => { const hit = v.guesses.find(g => g.word === v.answer); return { pieces: v.pieces, color: ink(v.drawer), word: v.words[v.answer], note: `${name(v.drawer)}画，${hit ? name(hit.seat) + '猜中' : '没人猜中'}` }; })
+      : mode === 'duo' ? views.flatMap(v => [0, 1].map(s => { const g = v.guesses[1 - s]; return { pieces: v.boards[s], color: ink(s), word: v.words[v.answers[s]], note: `${name(s)}画，${g === v.answers[s] ? '猜中了' : '猜成' + v.words[g]}` }; }))
+        : views.map(v => { const who = [1, 2].filter(s => v.score.seats[s].items.some(i => i.kind === 'hit' && i.to === 0)).map(name); return { pieces: v.boards[0].pieces, color: ink(0), word: v.words[v.answers[0]], note: who.length ? who.join('、') + '猜中' : '没人猜中' }; });
+    const title = mode === 'duo' ? M.bond(st.totals[0]).name : won.length === people.length ? '大家打成平手' : won.length > 1 ? won.join('、') + '并列第一' : won[0] + '赢了';
+    return { title, lines, cells, cols: mode === 'duo' || cells.length <= 4 ? 2 : 3, foot: /^http/.test(location.protocol) ? '来玩：' + location.host + location.pathname : '用几何图元画画，抢着猜' };
+  }
+  function wirePoster(st) {
+    const box = document.getElementById('posterbox');
+    document.getElementById('poster').onclick = guarded(() => {
+      const data = posterData(st), canvas = I.render(data, getComputedStyle(document.body).fontFamily), url = canvas.toDataURL('image/png');
+      box.innerHTML = `<div class="sheet"><header><h2 id="poster-title">战绩图</h2><button data-close>返回</button></header><p>长按图片，可以存到相册或发给朋友。</p>
+        <img class="poster" src="${url}" width="${canvas.width}" height="${canvas.height}" alt="战绩图：${esc(data.title)}。${esc(data.cells.map(c => c.word + '，' + c.note).join('；'))}">
+        <div class="two"><a class="button" download="抢画快猜.png" href="${url}">下载图片</a><button id="send" hidden>发给朋友</button></div></div>`;
+      box.querySelector('[data-close]').onclick = () => box.close();
+      // 能直接调出系统分享时才给这个按钮；取消分享也会报错，不必理会
+      canvas.toBlob(b => { try { const files = [new File([b], '抢画快猜.png', { type: 'image/png' })], send = box.querySelector('#send'); if (!navigator.canShare || !navigator.canShare({ files })) return; send.hidden = false; send.onclick = () => navigator.share({ files }).catch(() => {}); } catch { /* 只留长按和下载 */ } });
+      box.showModal(); box.scrollTop = 0;
+    });
+  }
   function final() {
     busy = false; onOther = null;
     people = peopleOf(match);
@@ -325,11 +357,12 @@
         <div class="row sumrow"><span>合计</span>${st.totals.map(t => `<b>${signed(t)}</b>`).join('')}</div></div>
       <p class="note">点任意一轮，回看${duo ? '两人的画和猜词' : '当时的画、得分来源和机器的依据'}。${duo ? '' : `这一局是${LEVELS[level(match.head || 0)].name}难度，甲和乙${match.head ? `让了 ${match.head * match.pace} 秒` : '没有让'}。`}</p>
       ${memories(st, duo)}
-      <div class="foot"><button class="main" id="again-new">换一批题再来</button>${other ? `<button id="again-level">换一批题，改玩${other.name}${other.head ? `（让你 ${other.head * match.pace} 秒）` : '（不让）'}</button>` : ''}<button id="again-same">同一批题重玩</button><button id="home">回首页</button></div></section>`);
+      <div class="foot"><button class="main" id="again-new">换一批题再来</button>${other ? `<button id="again-level">换一批题，改玩${other.name}${other.head ? `（让你 ${other.head * match.pace} 秒）` : '（不让）'}</button>` : ''}<button id="again-same">同一批题重玩</button><button id="poster">存一张战绩图</button><button id="home">回首页</button></div></section>${posterBox}`);
+    wirePoster(st);
     app.querySelectorAll('[data-round]').forEach(b => { b.onclick = guarded(() => { roundNo = +b.dataset.round; current = M.open(match, roundNo); if (duo) duoResult(true); else result(current, true); }); });
-    const { mode, pace, head, seed, groups, cap, bank } = match, unlessTaken = f => guarded(() => store.fresh() ? f() : home()); // 别的页面正有新局时，不覆盖它
-    document.getElementById('again-new').onclick = unlessTaken(() => begin({ mode, pace, head, seed: newSeed(), avoid: groups, cap, bank }));
-    if (other) document.getElementById('again-level').onclick = unlessTaken(() => begin({ mode, pace, head: other.head, seed: newSeed(), avoid: groups }));
+    const { mode, pace, head, cap, bank } = match, unlessTaken = f => guarded(() => store.fresh() ? f() : home()); // 别的页面正有新局时，不覆盖它
+    document.getElementById('again-new').onclick = unlessTaken(() => begin({ mode, pace, head, seed: newSeed(), cap, bank }));
+    if (other) document.getElementById('again-level').onclick = unlessTaken(() => begin({ mode, pace, head: other.head, seed: newSeed() }));
     document.getElementById('again-same').onclick = unlessTaken(() => { match = { ...match, rounds: [] }; enter(0); });
     document.getElementById('home').onclick = guarded(home);
   }
@@ -348,7 +381,7 @@
     page(`<section class="play" style="--me:var(--s${solo ? 0 : o.seat})">
       <div class="top"><button id="quit">${o.guide ? '退出' : '暂停'}</button>${party ? `<div class="goal${people[o.seat].name.length > 3 ? ' tightname' : ''}">${marked(o.seat)}<small>在画</small></div>` : `<div class="goal${[...v0.words[v0.target]].length > 3 ? ' long' : ''}"><small>你画</small>${v0.target + 1} ${esc(v0.words[v0.target])}</div>`}<div class="time" role="timer" aria-label="剩余秒数"></div><button class="finish" id="finish" aria-label="长按${shut}，点一下也可以，会先询问"><i></i>长按${shut}</button></div>
       ${solo ? `<div class="rivals">${[1, 2].map(s => `<button class="rival c${s}" data-seat="${s}"></button>`).join('')}</div>` : ''}
-      ${party ? `<ol class="peek" aria-label="六个词">${v0.words.map((w, i) => `<li data-peek="${i}">${esc(w)}</li>`).join('')}</ol><div class="buzzers" role="group" aria-label="抢答，按自己的名字">${people.map((p, i) => i === o.seat ? '' : `<button class="buzzer c${i}" data-buzz="${i}"><b>${p.mark}</b><span>${esc(p.name)}</span><small></small></button>`).join('')}</div>` : ''}
+      ${party ? `<div class="peekrow"><ol class="peek" aria-label="六个词">${v0.words.map((w, i) => `<li data-peek="${i}">${esc(w)}</li>`).join('')}</ol><button id="across" aria-pressed="false">转给<br>对面</button></div><div class="buzzers" role="group" aria-label="抢答，按自己的名字">${people.map((p, i) => i === o.seat ? '' : `<button class="buzzer c${i}" data-buzz="${i}"><b>${p.mark}</b><span>${esc(p.name)}</span><small></small></button>`).join('')}</div>` : ''}
       <p class="hint" id="hint"></p>
       <div class="boardbox"><svg class="board" id="board" viewBox="-.1 -.1 6.2 6.2" tabindex="0" role="application"><path class="grid" d="${grid}"/><rect class="cursor" width="1" height="1"/><rect class="spot" id="spot" width="1" height="1" hidden/><g id="ink"></g><g id="mark"></g><text id="count" x="3" y="3.05" aria-hidden="true"></text></svg></div>
       <div class="tools shapes" role="group" aria-label="图元">${S.SHAPE_IDS.map(s => `<button data-tool="${s}" aria-pressed="false">${icon(s)}${S.SHAPES[s].name}</button>`).join('')}<button data-do="undo">撤销</button></div>
@@ -369,6 +402,7 @@
     const told = new Set(solo ? news(v0) : []); // 已经播报过的对手动静：猜了谁、收笔
     const cursor = { x: 2, y: 2 };
 
+    let across = false; // 聚会局：画板和六个词倒过来，给坐在对面的人看
     const me = v => v.boards[0].pieces;
     function hintText() {
       if (warn) return warn;
@@ -450,7 +484,8 @@
     }
     function toGrid(e) {
       const r = board.getBoundingClientRect(), k = 6.2 / r.width;
-      return { x: (e.clientX - r.left) * k - .1, y: (e.clientY - r.top) * k - .1 };
+      const x = (e.clientX - r.left) * k - .1, y = (e.clientY - r.top) * k - .1;
+      return across ? { x: 6 - x, y: 6 - y } : { x, y };
     }
     const inside = q => q.x >= -.1 && q.x <= 6.1 && q.y >= -.1 && q.y <= 6.1;
 
@@ -484,7 +519,7 @@
     board.addEventListener('contextmenu', e => e.preventDefault());
     board.addEventListener('keydown', e => {
       if (locked) return;
-      const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]?.map(n => across ? -n : n);
       if (d && e.shiftKey) { // 细移选中的图元，每次四分之一格
         const p = me(game.view(0)).find(q => q.id === sel); if (!p) { complain('请先点选画里的一件图元'); return e.preventDefault(); }
         run({ type: 'move', id: sel, x: p.x + d[0] / 4, y: p.y + d[1] / 4, fine: true });
@@ -618,6 +653,10 @@
       buzz.showModal(); buzz.scrollTop = 0;
     }
     if (party) {
+      $('#across').onclick = e => {
+        dropDrag(); across = !across; $('.play').classList.toggle('across', across); e.currentTarget.setAttribute('aria-pressed', across);
+        const t = across ? '画已转给对面，照样能接着画' : '画已转回来'; say(t); complain(t, true);
+      };
       buzz.addEventListener('close', () => { if (!over && !pauseBox.open) clock.resume(); });
       app.querySelectorAll('[data-buzz]').forEach(b => {
         b.addEventListener('pointerdown', e => { if (!e.button) { e.preventDefault(); openBuzz(+b.dataset.buzz); } });

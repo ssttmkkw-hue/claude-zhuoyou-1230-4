@@ -77,7 +77,14 @@ textarea{font:inherit;font-size:17px;color:inherit;width:100%;padding:8px 10px;b
 .memory{display:grid;grid-template-columns:104px 1fr;gap:12px;align-items:center;background:var(--paper);border-radius:10px;padding:6px}
 .memory svg{width:104px;height:104px}
 
+/* 战绩图 */
+.poster{width:auto;height:auto;max-width:100%;max-height:max(200px,calc(100dvh - 190px));justify-self:center;border-radius:6px;-webkit-touch-callout:default}
+.button{display:grid;place-items:center;min-height:44px;border:2px solid var(--ink);border-radius:10px;background:var(--paper);color:inherit;text-decoration:none}
+
 /* 聚会抢答 */
+.peekrow{flex:none;display:grid;grid-template-columns:1fr 48px;gap:4px;align-items:center}
+#across{padding:0;font-size:13px;line-height:1.2}#across[aria-pressed=true]{background:var(--ink);color:#fff}
+.across .board,.across .peek{transform:rotate(180deg)}
 .peek{flex:none;display:grid;grid-template-columns:repeat(3,1fr);gap:0 6px;list-style:none;font-size:14px;line-height:20px;text-align:center}
 .peek li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .peek .out{text-decoration:line-through;color:var(--soft)}
@@ -178,7 +185,7 @@ div.row{border:2px solid transparent}
 }
 @media (max-height:519px){
   .play{gap:3px}
-  .play .peek{display:none}
+  .play .peekrow{display:none}
   .play .hint{min-height:20px;line-height:20px;white-space:nowrap}
   .play .rival{padding-block:0}
   .play .tools button{min-height:46px}

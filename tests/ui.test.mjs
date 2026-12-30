@@ -341,6 +341,22 @@ try {
     }
     assert.match(await text(), /玩家一、玩家三并列第一/); await layout('聚会总榜', true); await shot('320-45聚会总榜'); assert.equal(await js(`document.querySelectorAll('.gallery button').length`), 3); await sleep(520); await tap('[data-round="1"]'); assert.match(await text(), /第 2 幅/); await sleep(520); await tap('#next'); await sleep(520); await tap('#again-new'); assert.match(await text(), /请交给/);
   });
+  for (const [w, h] of [[320, 568], [390, 664]]) await step(`转给对面 ${w}×${h}：画和词倒过来，点哪里还是落在哪里，拖动跟手，转回来不变`, async () => {
+    await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await open('?'); await tap('[name=mode][value=party]'); await tap('[name=heads][value="6"]'); await tap('#go'); await sleep(520); await tap('#take'); await sleep(520); await tap('#draw'); await skip(3000);
+    await tap('#across'); await layout('转过去'); assert.ok(await js(`document.querySelector('#board').getBoundingClientRect().width/6.2`) >= 44); const box = () => js(`(()=>{const r=document.querySelector('#ink path').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`), close = (a, b, m) => assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 3, m + a + ' / ' + b);
+    await tap('[data-tool=circle]'); const p = await cell(1.5, 4.5); await tapXY(...p); close(await box(), p, '落点'); const q = await cell(3.5, 2.5); await touch('touchStart', ...p); await touch('touchMove', (p[0] + q[0]) / 2, (p[1] + q[1]) / 2); await touch('touchMove', ...q); await touch('touchEnd'); await sleep(50); close(await box(), q, '拖动');
+    await js(`document.querySelector('#board').focus()`); const x0 = (await box())[0]; await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39, modifiers: 8 }); await sleep(40); assert.ok((await box())[0] > x0, '方向键按看到的方向走'); await tap('[data-tool=tri]'); await tapXY(...await cell(3.5, 4.5)); await shot(`${w}-48转给对面`);
+    const ink = await d0(); await tap('#across'); assert.equal(await d0(), ink); assert.equal(await js(`getComputedStyle(document.querySelector('#board')).transform`), 'none'); await tap('#across'); await tap('[data-buzz="3"]'); await sleep(400); assert.equal(await js(`document.querySelector('#buzz').open`), true); await layout('转过去后抢答');
+  });
+  for (const mode of ['solo', 'duo', 'party']) await step('战绩图：' + mode, async () => {
+    const m = M.create({ mode, seed: 12, ...mode === 'party' && { names: ['欧阳小美', '老王', '阿珍', '小李', '大强', '玩家六'], laps: 2 } });
+    for (let k = 0; k < M.total(m); k++) { const g = M.open(m, k), put = (r, w) => { r.act(0, { type: 'start' }); A.toPieces(W.GROUPS[m.groups[k]].words[w].protos[0]).forEach((p, i) => r.act(0, { type: 'add', ...p, id: undefined }, 500 + i * 100)); };
+      if (mode === 'party') { put(g.recorder, g.secret()); g.guess((k + 1) % 6, g.secret(), 5000); } else if (mode === 'solo') { put(g, g.view(0).target); g.advanceTo(45000); } else { while (g.turn().stage !== 'reveal') { const t = g.turn(); if (t.stage === 'draw') { const r = g.recorder(t.seat); put(r, r.view(0).target); r.act(0, { type: 'finish' }, 9000); } else g.guess(t.seat, [0, 1, 2, 3, 4, 5].find(i => i !== g.view(t.seat).target)); } } m.rounds[k] = g.save(); }
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 2, mobile: true }); await seedMatch(m); await sleep(520); await tap('#poster'); await sleep(200); await layout('战绩图', true); const r = await js(`(()=>{const i=document.querySelector('.poster');return [i.naturalWidth,i.naturalHeight,i.alt.split('；').length,i.src]})()`); assert.equal(r[0], 750); assert.equal(r[2], { solo: 5, duo: 10, party: 12 }[mode]); writeFileSync(path.join(SHOTS, `战绩图-${mode}.png`), Buffer.from(r[3].split(',')[1], 'base64')); await shot(`320-49战绩图${mode}`); await tap('[data-close]'); assert.equal(await js(`document.querySelector('#posterbox').open`), false);
+  });
+  await step('换题避开近来玩过的词组：连开四局开头都不重复', async () => {
+    await open('?'); const got = []; for (let i = 0; i < 4; i++) { await tap('#go'); if (i) await tap('#go'); await sleep(60); got.push(await js(`JSON.parse(localStorage.getItem('${M.KEY}')).groups[0]`)); await open('?', true); } assert.equal(new Set(got).size, 4); assert.deepEqual(JSON.parse(await js(`localStorage.getItem('quhua.recent')`)), got.map(i => W.GROUPS[i].id));
+  });
   await step('词库链接：复制出去，别人打开就填好，不盖掉自己写的；坏链接只提示', async () => {
     await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 2, mobile: true }); await open('?'); const list = ['老王的茶杯', '加班', '<b>猫</b>', '雨伞', '煎饼', '50%'];
     await tap('[name=mode][value=duo]'); await tap('[name=bank][value="1"]'); assert.equal(await js(`document.querySelector('#share').disabled`), true); await tap('#words'); await cdp('Input.insertText', { text: list.join(' ') }); await js(`window.__c='';Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async t=>{__c=t}}})`); await tap('#share'); assert.match(await js(`document.querySelector('#share').textContent`), /已复制/); const url = await js('__c'); assert.ok(url.startsWith(BASE) && url.includes('#w='));
@@ -372,7 +388,7 @@ try {
   await step('控制台无错误，只请求本站资源', async () => { assert.deepEqual(errors, []); assert.deepEqual(requests.filter(u => !u.startsWith(BASE) && !u.startsWith('data:') && u !== 'about:blank'), []); });
   // 原型一览，供人工看图
   await cdp('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
-  await cdp('Emulation.setDeviceMetricsOverride', { width: 1560, height: 2080, deviceScaleFactor: 1.5, mobile: false });
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1560, height: 2900, deviceScaleFactor: 1.5, mobile: false });
   await js(`document.body.innerHTML='<div style="display:grid;grid-template-columns:repeat(12,120px);gap:8px;padding:8px">'+QH.words.GROUPS.flatMap(g=>g.words.flatMap(w=>w.protos.map(ps=>'<div><svg style="background:#fff" viewBox="0 0 6 6">'+ps.map(([shape,x,y,size,rot])=>'<path class="ink fill" style="fill-opacity:0" d="'+QH.shapes.pathOf(QH.shapes.clamp({shape,x,y,size,rot}))+'"/>').join('')+'</svg>'+w.name+'</div>'))).join('')+'</div>'`);
   await shot('原型一览');
   console.log(`\n${passed} 项通过，截图在 ${SHOTS}`);

@@ -6,6 +6,7 @@
   const D = root.QH && root.QH.duo || require('./duo.js');
   const P = root.QH && root.QH.party || require('./party.js');
   const W = root.QH && root.QH.words || require('./words.js');
+  const LEAST = 8; // 早先只有八组题，那时存下的长局会重复用词组，仍要认
   const ROUNDS = 5, VERSION = 2, KEY = 'quhua.match';
 
   const FEW = 3; // 极简玩法每幅只能用几件
@@ -46,14 +47,14 @@
     return out;
   }
 
-  /* first 可指定首轮词组，avoid 为上一局用过的词组，尽量排到后面。
+  /* first 可指定首轮词组，avoid 为近来玩过的词组，由远到近；没玩过的先出，不够再从最久没玩的补。
      双人局另可给 cap（每幅最多几件）和 bank（玩家自己写的词）；聚会局要给 names（按座次）和 laps（每人画几幅），也可给 bank。 */
   function create({ mode, seed, pace = 1, head = 0, first, avoid = [], cap, bank, names, laps }) {
     const all = G.shuffled(W.GROUPS.map((_, i) => i), G.rng(seed ^ 0x5bd1e995));
-    let order = [...all.filter(i => !avoid.includes(i)), ...all.filter(i => avoid.includes(i))];
+    let order = [...all.filter(i => !avoid.includes(i)), ...new Set(avoid.filter(i => W.GROUPS[i]))];
     if (first !== undefined) order = [first, ...order.filter(i => i !== first)];
     const m = { v: VERSION, mode, seed: seed >>> 0, pace, head, groups: [], rounds: [], ...cap && { cap }, ...bank && { bank }, ...names && { names, laps } };
-    m.groups = Array.from({ length: total(m) }, (_, i) => order[i % order.length]); // 只有聚会局会长到要重复用词组
+    m.groups = Array.from({ length: total(m) }, (_, i) => order[i % order.length]); // 题库若比一局的幅数少，才会重复用词组
     return m;
   }
   /* 聚会局第 k 幅要画的词号。词组第二次出现时，换一个没画过的。 */
@@ -96,7 +97,7 @@
         const p = parseNames(m.names); if (p.error || p.names.some((s, i) => s !== m.names[i])) return false;
       } else if (m.names !== undefined || m.laps !== undefined) return false;
       const n = total(m);
-      if (m.groups.length !== n || new Set(m.groups).size !== Math.min(n, W.GROUPS.length) || !m.groups.every(i => W.GROUPS[i])) return false;
+      if (m.groups.length !== n || new Set(m.groups).size < Math.min(n, LEAST) || !m.groups.every(i => W.GROUPS[i])) return false;
       if ((m.cap || m.bank) && m.mode === 'solo' || m.cap !== undefined && m.cap !== FEW) return false;
       if (m.bank !== undefined) { const p = parseBank(m.bank.join(' ')); if (p.error || p.words.length !== m.bank.length) return false; }
       if (!m.rounds.length || m.rounds.length > n) return false;

@@ -282,7 +282,9 @@ test('整局：五轮词组不重复，席位顺序轮转，合计等于各轮�
     assert.equal(new Set(m.rounds.map((_, k) => M.optsOf(m, k).seed)).size, 5);
   }
   const a = M.create({ mode: 'solo', seed: 3 }), b = M.create({ mode: 'solo', seed: 4, avoid: a.groups }), fresh = W.GROUPS.map((_, i) => i).filter(i => !a.groups.includes(i));
-  assert.ok(fresh.every(i => b.groups.includes(i)), '换题先用没玩过的词组'); assert.equal(M.create({ mode: 'solo', seed: 4, first: 6 }).groups[0], 6);
+  assert.ok(b.groups.every(i => fresh.includes(i)), '换题先用没玩过的词组');
+  const most = W.GROUPS.map((_, i) => i).slice(2).reverse(), c = M.create({ mode: 'solo', seed: 5, avoid: most }); assert.deepEqual(new Set(c.groups.slice(0, 2)), new Set([0, 1])); assert.deepEqual(c.groups.slice(2), most.slice(0, 3), '不够时从最久没玩的补');
+  assert.equal(M.create({ mode: 'solo', seed: 4, first: 6 }).groups[0], 6);
 });
 test('续玩存储：坏档、旧版、篡改都当作没有；存储被禁时标记且内存可续', () => {
   const box = new Map(), fake = { getItem: k => box.has(k) ? box.get(k) : null, setItem: (k, v) => box.set(k, v), removeItem: k => box.delete(k) };
@@ -432,4 +434,13 @@ test('聚会整局：3 到 6 人各画一两幅，轮流画，题不重复，自
 test('名字与词库链接：补空、截短、查重；链接往返不变，坏链接报错', () => {
   assert.deepEqual(M.parseNames(['', ' 小 美 ', '一二三四五']), { names: ['玩家一', '小美', '一二三四'], error: '' }); assert.match(M.parseNames(['玩家二', '', 'x']).error, /玩家二/);
   const words = ['老王的茶杯', '<b>', '50%', 'a&b#c', '雨伞', '😀猫']; assert.deepEqual(M.unpackBank(M.packBank(words)), { words, error: '' }); assert.equal(M.unpackBank('#other'), null); assert.equal(M.unpackBank(''), null); assert.match(M.unpackBank('#w=%E0%A4').error, /不完整/); assert.match(M.unpackBank('#w=a').error, /还差 5 个/);
+});
+test('旧存档：八组题时存下的六人两幅局仍能续玩，重复太多的仍作废', () => {
+  const m = partyMatch(6, { laps: 2 }); m.groups = Array.from({ length: 12 }, (_, i) => i % 8); const words = [];
+  for (let k = 0; k < 12; k++) { const g = partyAt(m, k); words.push(g.view().words[g.secret()]); g.recorder.act(0, { type: 'finish' }, 100); m.rounds[k] = g.save(); }
+  assert.ok(M.valid(JSON.parse(JSON.stringify(m)))); assert.equal(new Set(words).size, 12); assert.equal(M.valid({ ...m, groups: m.groups.map(i => i % 7) }), false);
+  assert.equal(new Set(partyMatch(6, { laps: 2 }).groups).size, 12, '新开的长局不再重复用词组');
+});
+test('战绩图排版：每格不重叠、不出界', () => {
+  const I = require('../js/poster.js'); for (const cols of [2, 3]) for (const n of [3, 5, 10, 12]) { const L = I.layout({ lines: [[], []], cols, cells: Array(n).fill({}) }); assert.equal(new Set(L.at.map(p => p.x + ',' + p.y)).size, n); for (const p of L.at) assert.ok(p.x >= 0 && p.x + L.side <= L.w && p.y >= L.top && p.y + L.side < L.h - 80); }
 });
