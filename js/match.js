@@ -36,15 +36,20 @@
   const total = m => m.daily ? 1 : m.mode === 'party' ? m.names.length * m.laps : ROUNDS;
 
   /* 每日一题：题目只由日期定，所以不用联网，同一天谁打开都一样。日期按本机当地的算，写成 20261230 这样。
-     词组每十二天轮一遍，不会连着几天出同一组。难度固定为普通、45 秒，也不用教过的画法，这样才好比。 */
+     现有的词组轮完一遍才重复，不会连着几天出同一组。难度固定为普通、45 秒，也不用教过的画法，这样才好比。 */
   const DAILY = { head: 12, pace: 1 };
+  /* 从哪天起、从前几组词里抽。以后加词组时在末尾添一段，日期要晚于上线那天，已有的段不能改，否则往日的题会变。
+     新词组只能接在 GROUPS 末尾。 */
+  const ERAS = [{ from: '20000101', size: 12 }, { from: '20270114', size: 16 }];
   const dayKey = d => String(d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate());
   const dayNo = key => { if (!/^20\d{6}$/.test(key)) return NaN; const p = [+key.slice(0, 4), +key.slice(4, 6) - 1, +key.slice(6)], d = new Date(Date.UTC(...p)); return d.getUTCMonth() === p[1] && d.getUTCDate() === p[2] ? d.getTime() / 864e5 : NaN; };
   const dayName = key => `${+key.slice(4, 6)}月${+key.slice(6)}日`;
   function daily(key) {
-    const n = dayNo(key), size = W.GROUPS.length; if (Number.isNaN(n)) return null;
-    const deck = c => G.shuffled(W.GROUPS.map((_, i) => i), G.rng(c + 977)), at = n % size, cycle = Math.floor(n / size), today = deck(cycle);
-    if (today[0] === deck(cycle - 1)[size - 1]) [today[0], today[1]] = [today[1], today[0]]; // 两遍相接处也不重复
+    const n = dayNo(key); if (Number.isNaN(n)) return null;
+    const e = Math.max(0, ERAS.filter(x => n >= dayNo(x.from)).length - 1), { size } = ERAS[e], start = e ? dayNo(ERAS[e].from) : 0; // 头一段照最早的算法，从 1970 年起数
+    const deck = c => G.shuffled(Array.from({ length: size }, (_, i) => i), G.rng(c + 977 * (e + 1))), at = (n - start) % size, cycle = Math.floor((n - start) / size), today = deck(cycle);
+    const last = cycle || !e ? deck(cycle - 1)[size - 1] : daily(dayKey(new Date(+ERAS[e].from.slice(0, 4), +ERAS[e].from.slice(4, 6) - 1, +ERAS[e].from.slice(6) - 1))).groups[0];
+    if (today[0] === last) [today[0], today[1]] = [today[1], today[0]]; // 两遍、两段相接处也不重复
     return { v: VERSION, mode: 'solo', seed: Math.floor(G.rng(n)() * 4294967296), ...DAILY, groups: [today[at]], rounds: [], daily: key };
   }
   /* 连着玩了几天。days 为 { 日期: 得分 }；今天还没玩时，从昨天往回数。 */
@@ -215,7 +220,7 @@
       }
     };
   }
-  const api = { soloKit, dayKey, dayNo, dayName, daily, streak, packPics, unpackPics, LESSONS, LEARN_MIN, kitOf, PAIRS, FEW, BANK, CROWD, NICK, total, parseNames, packBank, unpackBank, isWild, theirs, packDare, unpackDare, accept, redo, parseBank, hands, bond, ROUNDS, KEY, create, optsOf, open, standings, valid, createStore };
+  const api = { ERAS, soloKit, dayKey, dayNo, dayName, daily, streak, packPics, unpackPics, LESSONS, LEARN_MIN, kitOf, PAIRS, FEW, BANK, CROWD, NICK, total, parseNames, packBank, unpackBank, isWild, theirs, packDare, unpackDare, accept, redo, parseBank, hands, bond, ROUNDS, KEY, create, optsOf, open, standings, valid, createStore };
   root.QH = Object.assign(root.QH || {}, { match: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

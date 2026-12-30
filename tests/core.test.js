@@ -533,11 +533,11 @@ test('最妙的一幅：只认双人和聚会里真有的席位和轮次，重�
 
 /* ---- 第 14 轮：每日一题、教机器认画法、单人限定图元 ---- */
 const T = require('../js/teach.js'), C14 = require('./drawings.js');
-test('每日一题：只由日期定，十二天轮完全部词组且相邻不重复，只有一轮；坏日期不认', () => {
+test('每日一题：只由日期定，词组轮完一遍才重复且相邻不重复，只有一轮；坏日期不认', () => {
   const keys = [], d = new Date(2026, 11, 20); for (let i = 0; i < 60; i++) { keys.push(M.dayKey(d)); d.setDate(d.getDate() + 1); }
   assert.equal(keys[0], '20261220'); assert.equal(keys[12], '20270101'); assert.equal(M.dayName('20270101'), '1月1日');
   const all = keys.map(M.daily); assert.deepEqual(M.daily(keys[3]), all[3]); all.forEach((m, i) => { assert.equal(M.total(m), 1); if (i) { assert.notEqual(m.groups[0], all[i - 1].groups[0]); assert.notEqual(m.seed, all[i - 1].seed); } });
-  const from = keys.findIndex(k => M.dayNo(k) % 12 === 0); assert.equal(new Set(all.slice(from, from + 12).map(m => m.groups[0])).size, 12);
+  const run = (from, n) => { const i = keys.indexOf(from); return new Set(all.slice(i, i + n).map(m => m.groups[0])).size; }; assert.equal(run('20270102', 12), 12); assert.equal(run('20270114', 16), 16); assert.equal(run('20270130', 16), 16);
   for (const k of ['20260230', '20261301', '2026123', 'x', '', '20260000']) assert.equal(M.daily(k), null, k);
   const m = wire(all[0]), g = M.open(m, 0); g.act(0, { type: 'start' }); g.advanceTo(G.LIMIT); m.rounds = [g.save()]; assert.ok(M.valid(m)); assert.equal(M.standings(m).done, true);
   for (const bad of [{ seed: 1 }, { head: 0 }, { pace: 2 }, { daily: keys[1] }, { daily: 'x' }, { groups: [(m.groups[0] + 1) % 12] }, { kit: true }, { mode: 'duo' }]) assert.equal(M.valid({ ...m, ...bad }), false, JSON.stringify(bad));
@@ -615,4 +615,28 @@ test('月历：周一在前，闰年、跨年都对；只能补最近三十天�
   assert.deepEqual([Y.month(202612).title, Y.month(202612).lead, Y.month(202612).keys.length], ['2026年12月', 1, 31]); assert.equal(Y.month(202802).keys.length, 29); assert.equal(Y.month(202702).lead, 0); assert.equal(Y.month(202611).lead, 6);
   assert.equal(Y.step(202612, 1), 202701); assert.equal(Y.step(202701, -1), 202612); assert.equal(Y.open('20261231', '20261230'), false); assert.equal(Y.open('20261230', '20261230'), true); assert.equal(Y.open('20261130', '20261230'), true); assert.equal(Y.open('20261129', '20261230'), false);
   assert.equal(Y.first(Y.tidy(null), '20270110'), 202612); assert.equal(Y.first(Y.tidy({ days: { 20261005: 1 } }), '20270110'), 202610); assert.equal(Y.longest({ 20261230: 0, 20261231: 0, 20270101: 0, 20270103: 0 }), 3); assert.equal(Y.longest({}), 0);
+});
+
+/* ---- 第 16 轮：新词组、每日一题的抽题范围、画册 ---- */
+const B = require('../js/album.js');
+test('加了词组，往日和已排好的每日一题都不变；新词组从写定的那天才进来', () => {
+  for (const [k, g, s] of [['20261201', 5, 3698350604], ['20261230', 9, 250098762], ['20261231', 11, 1061119216], ['20270101', 10, 135217271], ['20270107', 9, 2821170704], ['20270113', 4, 243738862]]) assert.deepEqual([M.daily(k).groups[0], M.daily(k).seed], [g, s], k);
+  assert.deepEqual(W.GROUPS.slice(0, 12).map(g => g.id), ['yard', 'shore', 'kitchen', 'animals', 'desk', 'trip', 'home', 'park', 'sky', 'fruit', 'wear', 'play'], '存档和链接里记的是序号，次序不能动');
+  const last = M.ERAS[M.ERAS.length - 1]; assert.ok(M.ERAS.every((e, i) => e.size <= W.GROUPS.length && (!i || M.dayNo(e.from) > M.dayNo(M.ERAS[i - 1].from)))); assert.ok(last.size === W.GROUPS.length, '新词组要排进每日一题');
+  const d = new Date(2027, 0, 14); let seen = 0, prev = M.daily('20270113').groups[0]; for (let i = 0; i < 400; i++) { const g = M.daily(M.dayKey(d)).groups[0]; assert.notEqual(g, prev); prev = g; seen += g >= 12; d.setDate(d.getDate() + 1); } assert.equal(seen, 100);
+});
+test('画册：只收被认出来的题库词；没人认错的不会被有人认错的换掉；坏记录丢掉', () => {
+  const art = w => A.toPieces(W.GROUPS[0].words[w].protos[0]), v = (a, b) => ({ groupName: '院子内外', answers: [0, 1, 2], boards: [{ pieces: art(0) }], score: { seats: [{ items: [] }, { items: [{ kind: a === 0 ? 'hit' : 'miss', to: 0, word: a }] }, { items: b === undefined ? [] : [{ kind: b === 0 ? 'hit' : 'miss', to: 0, word: b }, { kind: 'hit', to: 1 }] }] } });
+  const [both] = B.found('solo', v(0, 0)), [one] = B.found('solo', v(0, 3)); assert.deepEqual([both.g, both.w, both.s, one.s], ['yard', '房子', 1, 0]); assert.deepEqual(B.found('solo', v(2, 3)), []); assert.deepEqual(B.found('solo', { ...v(0, 0), groupName: G.OWN }), []);
+  const duo = { groupName: '院子内外', answers: [0, 1], boards: [art(0), art(1)], guesses: [1, 4] }; assert.deepEqual(B.found('duo', duo).map(f => f.w), ['大树'], '玩家一猜中的是玩家二的画');
+  const party = said => B.found('party', { groupName: '院子内外', answer: 1, pieces: art(1).map(p => ({ ...p, by: 2 })), guesses: said.map(word => ({ word })) }); assert.deepEqual(party([]), []); assert.deepEqual(party([3]), []); assert.equal(party([1])[0].s, 1); assert.equal(party([3, 1])[0].s, 0);
+  let r = B.add([], [one]); assert.deepEqual(r.fresh, ['房子']); r = B.add(r.list, [{ ...both, p: 'new' }]); assert.deepEqual([r.fresh, r.list.length, r.list[0].p], [[], 1, 'new']); r = B.add(r.list, [one]); assert.equal(r.list[0].p, 'new');
+  const keep = [both, ...party([1])]; assert.deepEqual(B.tidy(JSON.parse(JSON.stringify([...keep, both, null, 1, { ...both, w: '没有' }, { ...both, g: 'x' }, { g: 'yard', w: '雪人', p: '0' }, { g: 'yard', w: '雪人', p: '??' }]))), keep); assert.deepEqual(B.tidy({}), []); assert.equal(B.drawn(both).length, art(0).length);
+  assert.equal(B.TOTAL, W.GROUPS.length * 6); const pages = B.pages(keep); assert.deepEqual([pages.length, pages[0].n, pages[1].n], [W.GROUPS.length, 2, 0]);
+});
+test('画册：去画还缺的词，第一轮就抽到没收过的', () => {
+  const r = G.rng(8), next = () => Math.floor(r() * 4294967296); for (const group of [0, 13, 15]) for (let lack = 0; lack < 6; lack++) {
+    const g = W.GROUPS[group], list = g.words.filter((_, i) => i !== lack).map(w => ({ g: g.id, w: w.name, p: '0', s: 0 })), seed = B.seedFor(list, group, next, { head: 12, pace: 1 });
+    const v = M.open(M.create({ mode: 'solo', seed, first: group, head: 12, avoid: [group, 1, 2] }), 0).view(0); assert.deepEqual([v.groupName, v.target], [g.name, lack]);
+  }
 });
