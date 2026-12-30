@@ -1,79 +1,94 @@
 /* 本地识图与机器决策。输入只有某一席的 view 和公开题库，不接触裁判局面、答案或作画计划。
-   图面量化为 6×6：每件图元记占用的格子和中心，再提取
-   - 图元多重集：各形状的件数，占相似度 60%；
-   - 关系集合：每两件的上下、左右错开与否、是否占到同一格，占 40%。
-   左右只看“对正／错开”，所以把鱼画成朝左或朝右都一样。 */
+   做法是“对位”：把画挪到题库画法上，逐件配对，比形状、位置、大小和角度。
+   - 主体件分量重，小件分量轻；
+   - 多画的装饰只轻扣，缺主体才重扣；
+   - 整幅画偏一点、大一点、左右反过来，都不影响。 */
 (function (root) {
   'use strict';
   const S = root.QH && root.QH.shapes || require('./shapes.js');
   const W = root.QH && root.QH.words || require('./words.js');
-  const SHAPE_PART = 0.6, REL_PART = 0.4, EPS = 1e-9;
-  const NEAR = 0.99; // 中心相距满一格才算错开，留一点余量给坐标取整
+  const EPS = 1e-9, EXTRA = 0.3, MISSING = 1; // 多画一件、缺一件各按几成扣
+  const MAX_FIT = 1.8; // 整幅画最多放大或缩小到这个倍数再比
   const LATE_SHARE = 6 / 45; // 最后 6 秒，慢速局同比放大
   const STYLES = { 1: { min: 0.6, lead: 0.15 }, 2: { min: 0.75, lead: 0.2 } };
 
-  function inside(poly, x, y) {
-    let hit = false;
-    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-      const [ax, ay] = poly[i], [bx, by] = poly[j];
-      if (ay > y !== by > y && x < (bx - ax) * (y - ay) / (by - ay) + ax) hit = !hit;
-    }
-    return hit;
+  /* 件与件的形状有多接近。没列出的组合算完全不像。 */
+  const KIN = { 'circle-arc': 0.45, 'line-arc': 0.45, 'line-rect': 0.45, 'circle-rect': 0.3, 'tri-rect': 0.3, 'tri-arc': 0.3 };
+  const kin = (a, b) => a === b ? 1 : KIN[a + '-' + b] || KIN[b + '-' + a] || 0;
+  /* 角度差。线和矩形转半圈不变，圆怎么转都一样。 */
+  function turn(a, b) {
+    if (a.shape === 'circle' || b.shape === 'circle') return 0;
+    const half = [a.shape, b.shape].some(s => s === 'line' || s === 'rect') ? 180 : 360, d = Math.abs(a.rot - b.rot) % half;
+    return Math.min(d, half - d);
   }
-  /* 占用的格子。闭合形按面积取样；线和弧按笔迹取样，压在格线上时两侧都算。 */
-  const seen = new Map(); // 重放整局会反复看同一件图元，结果记下来
-  function cells(p) {
-    const key = [p.shape, p.x, p.y, p.size, p.rot].join();
-    if (!seen.has(key)) { if (seen.size > 2000) seen.clear(); seen.set(key, scanCells(p)); }
-    return seen.get(key);
-  }
-  function scanCells(p) {
-    const o = S.outline(p), set = new Set(), N = S.GRID;
-    const put = (x, y) => { const c = Math.floor(x), r = Math.floor(y); if (c >= 0 && r >= 0 && c < N && r < N) set.add(r * N + c); };
-    if (p.shape === 'line' || p.shape === 'arc') {
-      for (let i = 1; i < o.length; i++) {
-        const [ax, ay] = o[i - 1], [bx, by] = o[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.1));
-        for (let k = 0; k <= n; k++) for (const dx of [-0.1, 0.1]) for (const dy of [-0.1, 0.1]) put(ax + (bx - ax) * k / n + dx, ay + (by - ay) * k / n + dy);
-      }
-    } else for (let x = 0.125; x < N; x += 0.25) for (let y = 0.125; y < N; y += 0.25) if (inside(o, x, y)) put(x, y);
-    return set;
-  }
-
+  const weigh = size => Math.sqrt(size); // 大件是主体，小件是细节
   function features(pieces) {
-    const counts = {}, rels = new Set();
-    const items = pieces.map(p => {
-      counts[p.shape] = (counts[p.shape] || 0) + 1;
+    return pieces.map(p => {
       const b = S.bbox(p);
-      return { shape: p.shape, x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, cells: cells(p) };
-    }).sort((a, b) => S.SHAPE_IDS.indexOf(a.shape) - S.SHAPE_IDS.indexOf(b.shape) || a.y - b.y || a.x - b.x);
-    items.forEach((a, i) => items.slice(i + 1).forEach(b => {
-      const pair = a.shape + '-' + b.shape, dy = b.y - a.y, dx = Math.abs(b.x - a.x);
-      const v = dy >= NEAR ? 'above' : dy <= -NEAR ? 'below' : 'level'; // a 在 b 的上方、下方或齐平
-      rels.add(`${pair}:${v}`); rels.add(`${pair}:${dx < NEAR ? 'aligned' : 'aside'}`);
-      if ([...a.cells].some(c => b.cells.has(c))) rels.add(`${pair}:touch`);
-    }));
-    return { counts, rels };
+      return { shape: p.shape, x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, size: p.size, rot: p.rot, w: weigh(p.size), b };
+    });
   }
-  function compare(f, g) {
-    let both = 0, all = 0;
-    for (const s of S.SHAPE_IDS) { const a = f.counts[s] || 0, b = g.counts[s] || 0; both += Math.min(a, b); all += Math.max(a, b); }
-    let common = 0; for (const r of f.rels) if (g.rels.has(r)) common++;
-    const union = f.rels.size + g.rels.size - common;
-    const shape = all ? both / all : 0, rel = union ? common / union : 0; // 空并集计零
-    return { score: SHAPE_PART * shape + REL_PART * rel, shape, rel };
+  const mirror = f => f.map(p => ({ ...p, x: S.GRID - p.x, rot: (360 - p.rot) % 360, b: { ...p.b, x0: S.GRID - p.b.x1, x1: S.GRID - p.b.x0 } }));
+
+  /* 画里的一件与画法里的一件像几成。k、tx、ty 是把整幅画缩放、平移到画法上的办法。 */
+  function alike(p, q, k, tx, ty) {
+    const base = kin(p.shape, q.shape); if (!base) return 0;
+    const off = Math.hypot(p.x * k + tx - q.x, p.y * k + ty - q.y), size = p.size * k;
+    const place = Math.max(0, 1 - Math.max(0, off - 0.3) / 2), scale = Math.min(size, q.size) / Math.max(size, q.size), angle = 1 - turn(p, q) / 90 * 0.6;
+    return base * place * (0.4 + 0.6 * Math.sqrt(scale)) * Math.max(0.2, angle);
+  }
+  /* 按一种对位办法，把最像的两件先配成对，每件只配一次。 */
+  function pairUp(f, g, k, tx, ty) {
+    const all = [];
+    f.forEach((p, i) => g.forEach((q, j) => { const s = alike(p, q, k, tx, ty); if (s > 0.1) all.push([s, i, j]); }));
+    all.sort((a, b) => b[0] - a[0] || a[1] - b[1] || a[2] - b[2]);
+    const fi = new Set(), gj = new Set(), pairs = [];
+    for (const [s, i, j] of all) if (!fi.has(i) && !gj.has(j)) { fi.add(i); gj.add(j); pairs.push([s, i, j]); }
+    return pairs;
+  }
+  const sum = (list, f) => list.reduce((n, x) => n + f(x), 0);
+  /* 对得上的占多少。多画的扣得轻（EXTRA），缺的扣得重（MISSING）。 */
+  function grade(f, g, pairs) {
+    const good = sum(pairs, ([s, i, j]) => s * (f[i].w + g[j].w) / 2);
+    const extra = sum(f, p => p.w) - sum(pairs, ([s, i]) => s * f[i].w), missing = sum(g, q => q.w) - sum(pairs, ([s, , j]) => s * g[j].w);
+    return good / (good + EXTRA * extra + MISSING * missing);
+  }
+  const frame = f => ({ x0: Math.min(...f.map(p => p.b.x0)), x1: Math.max(...f.map(p => p.b.x1)), y0: Math.min(...f.map(p => p.b.y0)), y1: Math.max(...f.map(p => p.b.y1)) });
+  const bulky = f => f.map((p, i) => i).sort((a, b) => f[b].w - f[a].w || a - b).slice(0, 3);
+  /* 一幅画与一套画法的相似度。试几种对位：整体外框对齐，或让某一对主体重合；左右翻转也试，取最好的。 */
+  function compare(drawn, g) {
+    let best = { score: 0, pairs: 0, extra: drawn.length, missing: g.length };
+    if (!drawn.length || !g.length) return best;
+    for (const f of [drawn, mirror(drawn)]) {
+      const a = frame(f), b = frame(g), ways = [[1, 0, 0]], span = r => Math.max(r.x1 - r.x0, r.y1 - r.y0);
+      const fit = k => Math.min(MAX_FIT, Math.max(1 / MAX_FIT, k));
+      const add = (k, x, y, u, v) => ways.push([k, u - k * x, v - k * y]);
+      add(fit(span(b) / span(a)), (a.x0 + a.x1) / 2, (a.y0 + a.y1) / 2, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
+      for (const i of bulky(f)) for (const j of bulky(g)) if (f[i].shape === g[j].shape) add(fit(g[j].size / f[i].size), f[i].x, f[i].y, g[j].x, g[j].y);
+      for (const w of ways) {
+        const pairs = pairUp(f, g, ...w), score = grade(f, g, pairs), n = pairs.filter(p => p[0] >= 0.4).length;
+        if (score > best.score + EPS) best = { score, pairs: n, extra: f.length - n, missing: g.length - n };
+      }
+    }
+    return best;
   }
 
   const toPieces = proto => proto.map(([shape, x, y, size, rot], i) => S.clamp({ id: i + 1, shape, x, y, size, rot }));
-  const cache = new Map();
-  function book(groupName) { // 公开题库里各词两套原型的特征
-    if (!cache.has(groupName)) cache.set(groupName, W.GROUPS.find(g => g.name === groupName).words.map(w => w.protos.map(p => features(toPieces(p)))));
-    return cache.get(groupName);
+  const books = new Map(), ranks = new Map();
+  function book(groupName) { // 公开题库里各词的画法
+    if (!books.has(groupName)) books.set(groupName, W.GROUPS.find(g => g.name === groupName).words.map(w => w.protos.map(p => features(toPieces(p)))));
+    return books.get(groupName);
   }
-  /* 逐词打分，每词取较像的一套原型，从高到低排；同分按编号。 */
+  /* 逐词打分，每词取最像的一套画法，从高到低排；同分按编号。同一幅画会被反复看，结果记下来。 */
   function rank(groupName, pieces) {
-    const f = features(pieces);
-    return book(groupName).map((protos, word) => protos.map((g, proto) => ({ word, proto, ...compare(f, g) })).reduce((a, b) => b.score > a.score ? b : a))
-      .sort((a, b) => b.score - a.score || a.word - b.word);
+    const key = groupName + '|' + pieces.map(p => [p.shape, p.x, p.y, p.size, p.rot].join()).join('|');
+    if (!ranks.has(key)) {
+      if (ranks.size > 3000) ranks.clear();
+      const f = features(pieces);
+      ranks.set(key, book(groupName).map((protos, word) => protos.map((g, proto) => ({ word, proto, ...compare(f, g) })).reduce((a, b) => b.score > a.score ? b : a))
+        .sort((a, b) => b.score - a.score || a.word - b.word));
+    }
+    return ranks.get(key).map(r => ({ ...r }));
   }
 
   /* 一次扫描要提交的猜词。先猜把握大的那幅，用掉的编号随即从另一幅的候选里排除。 */
@@ -96,7 +111,7 @@
     }
     return out;
   }
-  const api = { STYLES, cells, features, compare, rank, decide, toPieces };
+  const api = { STYLES, features, compare, rank, decide, toPieces };
   root.QH = Object.assign(root.QH || {}, { ai: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -5,7 +5,7 @@
   const G = root.QH && root.QH.game || require('./game.js');
   const D = root.QH && root.QH.duo || require('./duo.js');
   const W = root.QH && root.QH.words || require('./words.js');
-  const ROUNDS = 5, VERSION = 1, KEY = 'quhua.match';
+  const ROUNDS = 5, VERSION = 2, KEY = 'quhua.match';
 
   /* first 可指定首轮词组，avoid 为上一局用过的词组，尽量排到后面。 */
   function create({ mode, seed, pace = 1, head = 0, first, avoid = [] }) {
@@ -36,6 +36,9 @@
     const totals = Array.from({ length: n }, (_, i) => rows.reduce((a, r) => a + r.scores[i], 0)), best = Math.max(...totals);
     return { rows, totals, winners: totals.flatMap((t, i) => t === best ? [i] : []), done: rows.length === ROUNDS };
   }
+  /* 双人默契挑战的称号：整局十次机会，按猜中次数评。next 为再上一级，已到顶则为空。 */
+  const BONDS = [{ min: 10, name: '最佳拍档' }, { min: 8, name: '心有灵犀' }, { min: 6, name: '默契搭档' }, { min: 0, name: '默契养成中' }];
+  function bond(hits) { const i = BONDS.findIndex(b => hits >= b.min); return { name: BONDS[i].name, next: BONDS[i - 1] || null }; }
   /* 存档能否完整重放。 */
   function valid(m) {
     try {
@@ -70,7 +73,7 @@
       }
     };
   }
-  const api = { ROUNDS, KEY, create, optsOf, open, standings, valid, createStore };
+  const api = { bond, ROUNDS, KEY, create, optsOf, open, standings, valid, createStore };
   root.QH = Object.assign(root.QH || {}, { match: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

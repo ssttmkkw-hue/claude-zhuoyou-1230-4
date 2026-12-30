@@ -65,7 +65,7 @@ const setHidden = v => js(`Object.defineProperty(document,'hidden',{configurable
 const toResult = async () => { await hold('#finish', 850); assert.match(await js(`document.querySelector('#wait').innerText`), /已收笔/); await tap('#skip'); await sleep(550); };
 const shot = async name => writeFileSync(path.join(SHOTS, name + '.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'));
 const text = () => js(`document.querySelector('#app').innerText`);
-const open = async (q, keep) => { const wipe = keep ? null : (await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'try{localStorage.clear()}catch{}' })).identifier; try { await cdp('Page.navigate', { url: BASE + q }); for (let i = 0; i < 100; i++) { await sleep(30); if (await js(`location.href.includes('/sub/')&&document.readyState==='complete'&&!!document.querySelector('#go')`)) return; } throw new Error('页面未加载'); } finally { if (wipe) await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: wipe }); } };
+const open = async (q, keep) => { if (!/head=/.test(q)) q += (q.includes('?') ? '&' : '?') + 'head=0'; const wipe = keep ? null : (await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'try{localStorage.clear()}catch{}' })).identifier; try { await cdp('Page.navigate', { url: BASE + q }); for (let i = 0; i < 100; i++) { await sleep(30); if (await js(`location.href.includes('/sub/')&&document.readyState==='complete'&&!!document.querySelector('#go')`)) return; } throw new Error('页面未加载'); } finally { if (wipe) await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: wipe }); } };
 const layout = async (label, scroll) => {
   const r = await js(`(()=>{const W=innerWidth,H=innerHeight,root=document.querySelector('dialog[open]')||document.querySelector('#app');
     const bad=[...root.querySelectorAll('button')].filter(b=>b.offsetParent&&!(b.closest('dialog')&&root.id==='app')).map(b=>{const r=b.getBoundingClientRect();return {t:b.innerText||b.id,w:r.width,h:r.height,out:r.left<-.5||r.right>W+.5||(!${!!scroll}&&(r.top<-.5||r.bottom>H+.5)),over:b.scrollWidth>b.clientWidth+1}}).filter(b=>b.w<44||b.h<44||b.out||b.over);
@@ -130,13 +130,13 @@ try {
       const [p, q] = [0, 1, 2, 3, 4, 5].filter(i => i !== own);
       await tap(`[data-word="${p}"]`); await tap('[data-close]'); assert.match(await js(`document.querySelector('.rival[data-seat="1"]').innerText`), /点开猜/, '返回不应提交');
       await tap('.rival[data-seat="1"]'); await tap(`[data-word="${p}"]`); await tap('[data-submit]');
-      assert.match(await js(`document.querySelector('.rival[data-seat="1"]').innerText`), new RegExp('已猜 ' + (p + 1)));
+      assert.match(await js(`document.querySelector('.rival[data-seat="1"]').innerText`), new RegExp('已猜\\s*' + await js(`QH.words.GROUPS[0].words[${p}].name`)));
       await tap('.rival[data-seat="2"]'); assert.equal(await js(`document.querySelector('[data-word="${p}"]').getAttribute('aria-disabled')`), 'true');
       await tapXY(w / 2, 5); assert.equal(await js(`!!document.querySelector('dialog[open]')`), false, '点遮罩可关闭');
       await tap('.rival[data-seat="2"]'); await tap(`[data-word="${q}"]`); await tap('[data-submit]');
     });
     await step(at + '机器画作的可读文本不泄题', async () => {
-      const t = await js(`[...document.querySelectorAll('.rival')].map(b=>b.outerHTML).join('')`);
+      const t = await js(`[...document.querySelectorAll('.rival')].map(b=>{const c=b.cloneNode(true);c.querySelector('.my').remove();return c.outerHTML}).join('')`);
       for (const word of ['房子', '大树', '太阳', '雪人', '汽车', '风筝']) assert.ok(!t.includes(word));
     });
     await step(at + '件数上限提示、短按不收笔、长按揭晓', async () => {
@@ -147,14 +147,14 @@ try {
       { const [fx, fy] = await mid('#finish'); await touch('touchStart', fx, fy); await touch('touchMove', fx, fy + 120); await sleep(800); await touch('touchEnd'); await sleep(80); assert.equal(await js(`!document.querySelector('dialog[open]')&&!document.querySelector('#finish').disabled`), true, '移出即取消，不询问也不收笔'); }
       await hold('#finish', 850); assert.equal(await js(`document.querySelector('#finish').disabled`), true); await layout('收笔后等待'); await shot(`${w}-4b等待`);
       const before = await d0(); await tapCell(2.5, 2.5); await tap('.rival[data-seat="1"]'); assert.equal(await d0(), before); assert.equal(await js(`!!document.querySelector('dialog[open]')`), false, '收笔后不能再猜');
-      await tap('#skip'); await sleep(550); assert.match(await text(), /甲画的是/); await layout('揭晓', true); await shot(`${w}-5揭晓`);
+      await tap('#skip'); await sleep(550); assert.match(await text(), /甲画的是/); await layout('揭晓', true); await shot(`${w}-5揭晓`); assert.equal(await js(`document.querySelectorAll('.verdicts li').length`), 6); assert.match(await js(`document.querySelector('#gist').textContent`), /(没人|只有.|甲和乙都)猜中你的画/); await tap('[data-ledger="0"]'); assert.equal(await js(`document.querySelector('#ledger-0').offsetHeight>0`), true); await layout('明细', true); await shot(`${w}-5b明细`);
       const cards = await js(`[...document.querySelectorAll('.result')].map(c=>({t:c.querySelector('.total').textContent,i:[...c.querySelectorAll('.ledger b')].map(b=>b.textContent)}))`), num = x => +x.replace('−', '-');
       assert.equal(cards.length, 3); for (const c of cards) assert.equal(num(c.t), c.i.reduce((n, x) => n + num(x), 0), '界面总分等于流水之和');
     });
     await step(at + '机器依据面板：两台机器的说法、画法对照，可关闭', async () => {
       for (const s of [0, 1]) {
         await tap(`[data-why="${s}"]`); const t = await js(`document.querySelector('#why').innerText`);
-        assert.match(t, s ? /机器怎么看甲的画/ : /机器怎么看你的画/); assert.match(t, /乙.*猜/); assert.equal(await js(`document.querySelectorAll('#why .because').length`), s ? 1 : 2); assert.equal(await js(`document.querySelectorAll('#why .proto').length`), 2);
+        assert.match(t, s ? /机器怎么看甲的画/ : /机器怎么看你的画/); assert.match(t, /乙.*猜/); assert.equal(await js(`document.querySelectorAll('#why .because').length`), s ? 1 : 2); assert.ok(await js(`document.querySelectorAll('#why .proto').length`) >= 3);
         await layout('依据', true); if (!s) await shot(`${w}-6依据`); await tap('#why [data-close]'); assert.equal(await js(`!!document.querySelector('dialog[open]')`), false);
       }
     });
@@ -162,12 +162,27 @@ try {
       await tap('#go'); assert.match(await text(), /再点一次，放弃单人局第 2 轮/); await tap('#resume-match'); assert.match(await js(`document.querySelector('#pause').innerText`), /接着玩第 2 轮/); await tap('#resume'); assert.equal(await count(), 1); });
     await step(at + '双人：交接页不留词和画，录制、回放、揭晓布局', async () => { await open('?seed=5&group=2'); await duoRound(0, `${w}-9双人`); });
   }
-  await step('误判可解释：画风筝先放两个三角一条线，机器猜成大树并说明', async () => {
+  await step('误判可解释：热气球只画了弧顶和横线，甲猜成帐篷并说明', async () => {
     await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
-    await open('?seed=8&group=0'); await tap('#go'); assert.match(await text(), /风筝/); await draw();
-    for (const [s, y] of [['tri', 1.5], ['tri', 3.5], ['line', 2.5]]) { await tap(`[data-tool=${s}]`); await tapCell(2.5, y); }
-    assert.equal(await count(), 3); await toResult(); await tap('[data-why="0"]');
-    const t = await js(`document.querySelector('#why').innerText`); assert.match(t, /甲猜 2 大树，猜错|甲 猜 2 大树，猜错/); assert.match(t, /看到 3 件图元/); assert.match(t, /机器认识的风筝/); await shot('390-8误判依据'); await tap('#why [data-close]');
+    const trip = W.GROUPS.findIndex(g => g.id === 'trip'); let seed = 0; for (;; seed++) { const m = M.create({ mode: 'solo', seed, first: trip }); if (M.open(m, 0).view(0).target === 1) break; }
+    await open(`?seed=${seed}&group=${trip}`); await tap('#go'); assert.match(await text(), /热气球/); await draw();
+    for (const [s, y] of [['arc', 1.5], ['line', 2.5]]) { await tap(`[data-tool=${s}]`); await tapCell(2.5, y); }
+    await toResult(); assert.match(await js(`document.querySelector('.verdicts').innerText`), /甲\s*✗ 猜成帐篷/); await tap('[data-why="0"]');
+    const t = await js(`document.querySelector('#why').innerText`); assert.match(t, /甲\s*猜 4 帐篷，猜错/); assert.match(t, /看到 2 件图元/); assert.match(t, /对得上 2 件，还缺 \d 件/); assert.match(t, /机器认识的热气球/); await shot('390-8误判依据'); await tap('#why [data-close]');
+  });
+  await step('首次打开默认新手难度，看题页写明让时', async () => { await open('?head=x'); assert.equal(await js(`document.querySelector('[name=head]:checked').value`), '33'); await tap('#go'); assert.match(await text(), /前 33 秒，甲和乙只画不猜/); });
+  await step('评审的眼镜：两个圆、横梁、两条镜腿，甲乙都猜中', async () => {
+    const desk = W.GROUPS.findIndex(g => g.id === 'desk'); let seed = 0; for (;; seed++) { const m = M.create({ mode: 'solo', seed, first: desk }); if (M.open(m, 0).view(0).target === 2) break; }
+    await open(`?seed=${seed}&group=${desk}`); await tap('#go'); await draw(); for (const [s, x] of [['circle', 1.5], ['circle', 4.5], ['line', 2.5], ['line', .5], ['line', 5.5]]) { await tap(`[data-tool=${s}]`); await tapCell(x, 2.5); if (s === 'line') { await tap('[data-do=smaller]'); await tap('[data-do=smaller]'); } if (x === .5 || x === 5.5) { await tap('[data-do=rotate]'); if (x > 1) { await tap('[data-do=rotate]'); await tap('[data-do=rotate]'); } } }
+    await toResult(); assert.match(await js(`document.querySelector('#gist').textContent`), /甲和乙都猜中你的画/); await shot('390-25眼镜');
+  });
+  await step('按住直接猜、松早了不算；没选中也能拖；按住放大连续变大且一次撤回；对手动静有提示', async () => {
+    await open('?seed=7&group=0'); await tap('#go'); await draw(); await tap('[data-tool=rect]'); await tapCell(2.5, 2.5); await tap('[data-do=cancel]'); const a = await d0();
+    await touch('touchStart', ...await cell(2.5, 2.5)); await touch('touchMove', ...await cell(3.75, 4)); await touch('touchEnd'); await sleep(40); const b = await d0(); assert.notEqual(b, a, '直接拖动'); await hold('[data-do=bigger]', 700); const wide = () => js(`document.querySelector('#ink path').getBBox().width`); assert.ok(await wide() >= 3, '连续放大 ' + await wide()); const c = await d0(); await sleep(300); assert.equal(await d0(), c, '松手即停'); await tap('[data-do=undo]'); assert.equal(await d0(), b);
+    const own = await js(`QH.words.GROUPS[0].words.findIndex(w=>document.querySelector('.goal').textContent.includes(w.name))`), pick = [0, 1, 2, 3, 4, 5].find(i => i !== own), rival = () => js(`document.querySelector('.rival[data-seat="1"]').innerText`);
+    await tap('.rival[data-seat="1"]'); await hold(`[data-word="${pick}"]`, 200); assert.match(await rival(), /点开猜/); assert.equal(await js(`document.querySelector('[data-word="${pick}"]').getAttribute('aria-pressed')`), 'true', '轻点只选中'); { const [x, y] = await mid(`[data-word="${pick}"]`); await touch('touchStart', x, y); await touch('touchMove', x, y - 40); await sleep(650); await touch('touchEnd'); assert.match(await rival(), /点开猜/, '滑走不算'); }
+    await hold(`[data-word="${own}"]`, 650); assert.match(await rival(), /点开猜/, '自己的词按住也没用'); await hold(`[data-word="${pick}"]`, 650); assert.equal(await js(`!!document.querySelector('dialog[open]')`), false); assert.match(await rival(), /已猜/);
+    let heard = ''; for (let i = 0; i < 38 && !/猜了/.test(heard); i++) { await skip(1000); heard = await js(`(document.querySelector('#hint')||{}).textContent||''`); } assert.match(heard, /(甲|乙)猜了(你|甲|乙)/); for (const w of ['大树', '太阳', '雪人', '汽车', '风筝', '房子']) assert.ok(!heard.includes(w)); await layout('对手猜过'); await shot('390-26对手动静');
   });
   await step('键盘：画板落笔、选中、删除，按住回车收笔', async () => {
     await open('?seed=3&group=1'); await tap('#go'); await draw();
@@ -190,7 +205,7 @@ try {
     await tap('[data-tool=rect]'); await tapCell(2.5, 2.5);
     await skip(1000 * (await time() - 5)); assert.ok(await js(`document.querySelector('.time').classList.contains('late')`)); await shot('320-7最后几秒');
     await touch('touchStart', ...await cell(2.5, 2.5)); await touch('touchMove', ...await cell(4.5, 4.5)); await skip(6000); await touch('touchEnd');
-    assert.match(await text(), /时间到，你这轮 −3 分/); await js(`document.querySelector('#next').click()`); assert.match(await text(), /时间到/);
+    assert.match(await text(), /时间到，你这轮 .+ 分/); await js(`document.querySelector('#next').click()`); assert.match(await text(), /时间到/);
     await sleep(550); await tap('#next'); assert.match(await text(), /你要画的是/);
   });
   await step('真实走满一局 45 秒（不拨钟），误差在 1 秒内', async () => {
@@ -227,7 +242,7 @@ try {
     await flick('看词时切走'); await draw(); await tap('[data-tool=arc]'); await tapCell(2.5, 2.5); await skip(4000); const t = await time(); await setHidden(true); await sealed('录制时切走'); await skip(8000); await setHidden(false); await sleep(520); await tap('#take'); assert.equal(await count(), 1); assert.ok(Math.abs(await time() - t) <= 1);
     await open('?seed=5&group=2', true); await tap('#resume-match'); await sealed('刷新后'); assert.match(await text(), /接着画/); await sleep(520); await tap('#take'); assert.equal(await count(), 1); await skip(50000); assert.match(await text(), /请交给\s*▲ 玩家二/, '录制超时即交接');
     await open('?seed=5&group=2'); let n = 0; for (let k = 0; k < 5; k++) { n += await duoRound(k); await tap('#next'); } assert.equal(n, 8);
-    assert.match(await text(), /十次里猜中 8 次/); await layout('双人总榜', true); await shot('390-13双人总榜'); await sleep(520); await tap('[data-round="1"]'); assert.match(await text(), /猜中 1 次/);
+    assert.match(await text(), /心有灵犀\s+十次里猜中 8 次。再多中 2 次，就是“最佳拍档”/); await layout('双人总榜', true); await shot('390-13双人总榜'); await sleep(520); await tap('[data-round="1"]'); assert.match(await text(), /猜中 1 次/);
   });
   await step('存储被禁：提示无法续玩，仍可玩，不刷新能续', async () => {
     const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window,'localStorage',{get(){throw new Error('禁用')}})` });
@@ -236,7 +251,7 @@ try {
   });
   /* 固定局面：在 Node 里用同一套裁判造出存档，写进浏览器再续玩。 */
   const seedMatch = async m => { await open('?', false); await js(`localStorage.setItem('${M.KEY}',${JSON.stringify(JSON.stringify(m))})`); await open('?', true); await tap('#resume-match'); };
-  const ledger = seat => js(`[...document.querySelectorAll('.result')[${seat}].querySelectorAll('.ledger li')].map(e=>e.innerText.replace(/\\n/g,' '))`);
+  const ledger = seat => js(`[...document.querySelectorAll('.result')[${seat}].querySelectorAll('.ledger li')].map(e=>e.textContent)`);
   const setup = (seed, wrongs) => { // 照原型画完自己的词，再猜错 wrongs 次，停在 8 秒
     const m = M.create({ mode: 'solo', seed }), g = M.open(m, 0), v = g.view(0), t = G.createGame(M.optsOf(m, 0)); t.act(0, { type: 'start' }); t.advanceTo(45000); const ans = t.view(0).answers;
     g.act(0, { type: 'start' }); A.toPieces(W.GROUPS.find(x => x.name === v.groupName).words[ans[0]].protos[0]).forEach((p, i) => assert.ok(g.act(0, { type: 'add', ...p, id: undefined }, 500 + i * 100).ok));
@@ -244,8 +259,8 @@ try {
     g.advanceTo(8000); m.rounds[0] = g.save(); return m;
   };
   await step('界面案例：最先收笔且画被猜中加 1；独自错得最多反扣 1', async () => {
-    await seedMatch(setup(11, 0)); await tap('#resume'); await toResult(); let l = await ledger(0); assert.match(l.at(-1), /最先收笔.*\+1$/s, l.join('|')); assert.match(await js(`document.querySelector('h2').textContent`), /你这轮 \+1 分/); await shot('390-14奖励');
-    await seedMatch(setup(11, 2)); await tap('#resume'); await toResult(); l = await ledger(0); assert.match(l.at(-1), /独自错得最多.*−1$/s, l.join('|')); assert.match(await js(`document.querySelector('h2').textContent`), /你这轮 −1 分/); await shot('390-15反扣');
+    await seedMatch(setup(11, 0)); await tap('#resume'); await toResult(); let l = await ledger(0); assert.match(l.at(-1), /最先收笔\+1$/, l.join('|')); assert.match(await js(`document.querySelector('h2').textContent`), /你这轮 \+1 分/); await shot('390-14奖励');
+    await seedMatch(setup(11, 2)); await tap('#resume'); await toResult(); l = await ledger(0); assert.match(l.at(-1), /猜错比别人都多.*−1$/, l.join('|')); assert.match(await js(`document.querySelector('h2').textContent`), /你这轮 −1 分/); await shot('390-15反扣');
   });
   await step('界面案例：整局负分与并列第一的总榜', async () => {
     let m; for (let seed = 1; ; seed++) { assert.ok(seed < 3000); m = M.create({ mode: 'solo', seed }); for (let k = 0; k < 5; k++) { const g = M.open(m, k); g.act(0, { type: 'start' }); g.advanceTo(45000); m.rounds[k] = g.save(); } if (M.standings(m).winners.length === 2) break; }
@@ -261,7 +276,7 @@ try {
     }
   });
   await step('让时：看题页说明、前 24 秒甲乙不收笔，重玩时沿用；读屏式点击可收笔', async () => {
-    await open('?seed=7&group=0'); await tap('.seg.three label:nth-child(2)'); await tap('#go'); assert.match(await text(), /前 24 秒，甲和乙只画不猜/); await draw(); for (const [s, y] of [['tri', 1.5], ['rect', 4.5]]) { await tap(`[data-tool=${s}]`); await tapCell(2.5, y); }
+    await open('?seed=7&group=0'); await tap('.seg.three label:nth-child(2)'); await tap('#go'); assert.match(await text(), /前 24 秒，甲和乙只画不猜/);  await draw(); for (const [s, y] of [['tri', 1.5], ['rect', 4.5]]) { await tap(`[data-tool=${s}]`); await tapCell(2.5, y); }
     await skip(19000); assert.ok(!/收笔/.test(await js(`document.querySelector('.rivals').innerText`))); await js(`document.querySelector('#finish').click()`); assert.equal(await js(`document.querySelector('#ask').open`), true, '没有按压、只有点击事件时也能走到确认');
     await tap('#ask-yes'); assert.match(await js(`document.querySelector('#wait').innerText`), /已收笔/); await tap('#skip'); await sleep(550); await tap('[data-why="1"]'); assert.ok((await js(`document.querySelector('#why').innerText`)).match(/让时到 24 秒为止|没到乙的门槛/)); await tap('#why [data-close]'); await tap('#next'); assert.match(await text(), /前 24 秒/);
   });
@@ -286,8 +301,8 @@ try {
     await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 2, mobile: true }); await open('?seed=7&group=0'); await tap('#go'); await draw(); await tap('[data-tool=tri]'); await tapCell(.5, .5);
     assert.match(await js(`document.querySelector('#board').getAttribute('aria-label')`), /1 件图元：左上尖朝上的三角。选中左上尖朝上的三角。/); assert.equal(await js(`document.querySelector('#live').textContent`), '放下左上尖朝上的三角'); await tap('[data-do=rotate]'); assert.match(await js(`document.querySelector('#live').textContent`), /尖朝右上/); await tap('[data-do=undo]'); await skip(5000); assert.match(await js(`document.querySelector('.rival svg').getAttribute('aria-label')`), /甲的画，\d 件图元：(左|右|上|下|正)/);
     const lose = head => { const m = M.create({ mode: 'solo', seed: 5, head }); for (let k = 0; k < 5; k++) { const g = M.open(m, k); g.act(0, { type: 'start' }); g.advanceTo(45000); m.rounds[k] = g.save(); } return m; };
-    await seedMatch(lose(0)); await layout('可让时的总榜', true); await shot('320-24让时再来'); await sleep(520); assert.match(await js(`document.querySelector('#again-ease').textContent`), /让我 24 秒/); await tap('#again-ease'); assert.match(await text(), /前 24 秒，甲和乙只画不猜/);
-    await seedMatch(lose(33)); assert.equal(await js(`!!document.querySelector('#again-ease')`), false, '已让到最多就不再给');
+    await seedMatch(lose(0)); await layout('可让时的总榜', true); await shot('320-24让时再来'); await sleep(520); assert.match(await js(`document.querySelector('#again-level').textContent`), /改玩普通（让你 24 秒）/); await tap('#again-level'); assert.match(await text(), /前 24 秒，甲和乙只画不猜/);
+    await seedMatch(lose(33)); assert.equal(await js(`!!document.querySelector('#again-level')`), false, '已让到最多就不再给');
   });
   await step('两个标签页：后开的接手，先开的停下且不覆盖；可以抢回', async () => {
     await open('?seed=7&group=0'); await tap('#go'); await draw(); await tap('[data-tool=arc]'); await tapCell(2.5, 2.5); const one = session;
@@ -306,7 +321,7 @@ try {
   await step('控制台无错误，只请求本站资源', async () => { assert.deepEqual(errors, []); assert.deepEqual(requests.filter(u => !u.startsWith(BASE) && !u.startsWith('data:') && u !== 'about:blank'), []); });
   // 原型一览，供人工看图
   await cdp('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
-  await cdp('Emulation.setDeviceMetricsOverride', { width: 1560, height: 1180, deviceScaleFactor: 1.5, mobile: false });
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1560, height: 2080, deviceScaleFactor: 1.5, mobile: false });
   await js(`document.body.innerHTML='<div style="display:grid;grid-template-columns:repeat(12,120px);gap:8px;padding:8px">'+QH.words.GROUPS.flatMap(g=>g.words.flatMap(w=>w.protos.map(ps=>'<div><svg style="background:#fff" viewBox="0 0 6 6">'+ps.map(([shape,x,y,size,rot])=>'<path class="ink fill" style="fill-opacity:0" d="'+QH.shapes.pathOf(QH.shapes.clamp({shape,x,y,size,rot}))+'"/>').join('')+'</svg>'+w.name+'</div>'))).join('')+'</div>'`);
   await shot('原型一览');
   console.log(`\n${passed} 项通过，截图在 ${SHOTS}`);

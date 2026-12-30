@@ -37,7 +37,7 @@
     const machines = opts.alone ? [] : opts.machines || [1, 2];
     let phase = 'preview', seq = 0, now = -countdown, drawAt = drawEvery, scanAt = head || scanEvery, timeUp = false, score = null;
     const guesses = [], finishes = [], log = [];
-    const seats = SEATS.map(i => ({ target: targets[i], pieces: [], history: [], frames: [], nextId: 1, guesses: {}, locked: false }));
+    const seats = SEATS.map(i => ({ target: targets[i], pieces: [], history: [], frames: [], nextId: 1, last: null, guesses: {}, locked: false }));
     const plans = SEATS.map(i => { // 仅画者执行用，不进入任何视图
       const ps = group.words[targets[i]].protos;
       return !machines.includes(i) ? [] : ps[Math.floor(rand() * ps.length)].slice();
@@ -89,7 +89,7 @@
       }
       if (a.type === 'undo') {
         if (!me.history.length) return no('没有可撤销的步骤');
-        me.pieces = me.history.pop(); me.frames.push(me.pieces); return record(seat, a);
+        me.pieces = me.history.pop(); me.last = null; me.frames.push(me.pieces); return record(seat, a);
       }
       const i = me.pieces.findIndex(p => p.id === a.id), cur = me.pieces[i];
       let next = me.pieces.slice(), id = a.id;
@@ -110,14 +110,17 @@
           if (cur.shape === 'circle') return no('圆转了也一样');
           next[i] = S.clamp(Object.assign({}, cur, { rot: (cur.rot + 45) % (cur.shape === 'line' ? 180 : 360) }));
         } else if (a.type === 'resize') {
-          const size = cur.size + Math.sign(a.by);
+          const size = cur.size + Math.sign(a.by) * S.SIZE_STEP;
           if (size < S.MIN_SIZE) return no('已经最小');
           if (size > S.MAX_SIZE) return no('已经最大');
           next[i] = S.clamp(Object.assign({}, cur, { size }));
         } else return no('不认识的操作');
       }
       if (a.type === 'add') me.nextId++;
-      me.history.push(me.pieces); me.pieces = next; me.frames.push(next); record(seat, a);
+      // 连着给同一件调大小算一步：撤销一次就回到调之前，双人回放也只算一帧
+      const same = a.type === 'resize' && me.last === id; me.last = a.type === 'resize' ? id : null;
+      if (same) me.frames.pop(); else me.history.push(me.pieces);
+      me.pieces = next; me.frames.push(next); record(seat, a);
       return { ok: true, id };
     }
 
@@ -153,7 +156,7 @@
         phase, seq, seat, round, order, now, limit, countdown, head, groupName: group.name, words: group.words.map(w => w.name),
         target: seats[seat].target, guesses: seats[seat].guesses, locked: seats[seat].locked,
         canUndo: seats[seat].history.length > 0,
-        boards: seats.map(s => ({ pieces: s.pieces, locked: s.locked })),
+        boards: seats.map(s => ({ pieces: s.pieces, locked: s.locked, guessed: Object.keys(s.guesses).map(Number) })), // 猜过谁是公开的，猜了什么不公开
         bonus: C.firstFinisher(finishes, order), // 谁先收笔是公开信息
         answers: open ? targets : null, score, timeUp,
         reasons: open ? guesses.filter(g => g.why) : null // 机器每次猜词的依据

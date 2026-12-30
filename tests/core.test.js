@@ -1,6 +1,6 @@
 // 运行：node --test tests/core.test.js
 const test = require('node:test'), assert = require('node:assert');
-const S = require('../js/shapes.js'), W = require('../js/words.js'), G = require('../js/game.js'), C = require('../js/score.js'), K = require('../js/clock.js'), A = require('../js/ai.js'), D = require('../js/duo.js'), M = require('../js/match.js');
+const S = require('../js/shapes.js'), W = require('../js/words.js'), G = require('../js/game.js'), C = require('../js/score.js'), K = require('../js/clock.js'), A = require('../js/ai.js'), D = require('../js/duo.js'), M = require('../js/match.js'), { CASES } = require('./drawings.js');
 const started = (o = { seed: 7, group: 0 }) => { const g = G.createGame(o); g.act(0, { type: 'start' }); g.advanceTo(0); return g; };
 const mine = g => g.view(0).boards[0].pieces;
 
@@ -31,7 +31,7 @@ test('放置、旋转、缩放、移动、删除、逐步撤销', () => {
   for (const a of [{ type: 'rotate' }, { type: 'resize', by: 1 }, { type: 'move', x: 4.5, y: 4.5 }, { type: 'remove' }]) {
     assert.ok(g.act(0, { ...a, id }).ok); states.push(mine(g));
   }
-  assert.equal(states[1][0].rot, 45); assert.equal(states[2][0].size, 3); assert.equal(states[4].length, 0);
+  assert.equal(states[1][0].rot, 45); assert.equal(states[2][0].size, 2.5); assert.equal(states[4].length, 0);
   for (let i = 3; i >= 0; i--) { g.act(0, { type: 'undo' }); assert.deepEqual(mine(g), states[i]); }
   g.act(0, { type: 'undo' }); assert.equal(mine(g).length, 0);
   assert.equal(g.act(0, { type: 'undo' }).ok, false);
@@ -66,7 +66,7 @@ test('揭晓前视图不含他人词号与暗猜，揭晓后才公开', () => {
   const v = g.view(0);
   assert.deepEqual(Object.keys(v).sort(), ['answers', 'boards', 'bonus', 'canUndo', 'countdown', 'groupName', 'guesses', 'head', 'limit', 'locked', 'now', 'order', 'phase', 'reasons', 'round', 'score', 'seat', 'seq', 'target', 'timeUp', 'words']);
   assert.equal(v.answers, null); assert.equal(v.score, null); assert.equal(v.reasons, null); assert.deepEqual(v.guesses, {});
-  for (const b of v.boards) assert.deepEqual(Object.keys(b).sort(), ['locked', 'pieces']);
+  for (const b of v.boards) assert.deepEqual(Object.keys(b).sort(), ['guessed', 'locked', 'pieces']); assert.deepEqual(v.boards.map(b => b.guessed), [[], [2], []], '猜过谁公开，猜了什么不公开');
   g.advanceTo(G.LIMIT); assert.equal(new Set(g.view(0).answers).size, 3);
 });
 
@@ -168,30 +168,39 @@ const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ≠ ${b}`);
 const each = f => W.GROUPS.forEach(g => g.words.forEach((w, i) => w.protos.forEach((p, k) => f(g, w, i, A.toPieces(p), k))));
 const drawing = (g, seat, ps, at, gap = 0) => ps.forEach((p, i) => assert.ok(g.act(seat, { type: 'add', ...p, id: undefined }, at + i * gap).ok));
 
-test('6×6 量化：圆占一格，压线的竖线两侧都算，同格即接触', () => {
-  const p = (shape, x, y, size, rot = 0) => ({ shape, x, y, size, rot });
-  assert.deepEqual([...A.cells(p('circle', 1.5, 2.5, 1))], [13]);
-  assert.deepEqual([...A.cells(p('line', 3, 0.5, 1, 90))].map(c => c % 6).sort(), [2, 2, 3, 3]);
-  const f = A.features([p('rect', 3, 4.5, 4), p('tri', 3, 1.7, 4)]);
-  assert.deepEqual(f.counts, { rect: 1, tri: 1 }); assert.deepEqual([...f.rels].sort(), ['tri-rect:above', 'tri-rect:aligned', 'tri-rect:touch']);
+test('对位比较：整幅平移、放大、左右翻转都算一样；多画细节轻扣，缺主体重扣；大小、角度、位置都影响', () => {
+  const f = ps => A.features(ps.map(p => S.clamp({ rot: 0, ...p }))), base = [{ shape: 'rect', x: 2.5, y: 4, size: 2 }, { shape: 'tri', x: 2.5, y: 2.6, size: 2 }, { shape: 'circle', x: 3.6, y: 2, size: 1 }], score = (a, b = base) => A.compare(f(a), f(b)).score;
+  near(score(base), 1); near(score(base.map(p => ({ ...p, x: p.x + 1 }))), 1); near(score(base.map(p => ({ ...p, x: 6 - p.x }))), 1); assert.ok(score(base.map(p => ({ ...p, x: (p.x - 2.5) * 1.5 + 3, y: (p.y - 3.3) * 1.5 + 3.2, size: p.size * 1.5 }))) > .97);
+  const extra = score([...base, { shape: 'line', x: .5, y: 5.5, size: 1 }]), lack = score(base.slice(1)); assert.ok(extra > .9 && extra < 1, '多一件 ' + extra); assert.ok(lack < .7, '缺主体 ' + lack);
+  const but = (i, o) => score(base.map((p, k) => k === i ? { ...p, ...o } : p)); for (const o of [{ size: 4 }, { rot: 180 }, { x: 5 }]) assert.ok(but(1, o) < .95, JSON.stringify(o));
+  assert.equal(A.compare(f([]), f(base)).score, 0); const c = A.compare(f([...base, { shape: 'line', x: .5, y: 5.5, size: 1 }]), f(base)); assert.deepEqual([c.pairs, c.extra, c.missing], [3, 1, 0]);
 });
-test('相似度：60% 图元多重集交并比加 40% 关系交并比，空并集计零', () => {
-  const f = (counts, rels) => ({ counts, rels: new Set(rels) });
-  near(A.compare(f({ circle: 2, line: 1 }, ['a', 'b', 'c']), f({ circle: 1, line: 1, tri: 1 }, ['b', 'c', 'd'])).score, .6 * 2 / 4 + .4 * 2 / 4);
-  near(A.compare(f({ circle: 1 }, []), f({ circle: 1 }, [])).score, .6); near(A.compare(f({}, []), f({}, [])).score, 0);
+test('常见画法：至少 95% 认对，没有一幅让机器有把握却认错；评审里的眼镜认得出', () => {
+  let n = 0, right = 0; const judge = (g, ps) => { const [a, b] = A.rank(g.name, ps.map(p => S.clamp(p))); return { word: a.word, sure: Object.values(A.STYLES).map(t => a.score >= t.min && a.score - b.score >= t.lead) }; };
+  for (const g of W.GROUPS) g.words.forEach((w, i) => { assert.ok(CASES[w.name].length >= 2, w.name); for (const c of CASES[w.name]) { const r = judge(g, c); n++; right += r.word === i; assert.ok(r.word === i || !r.sure.includes(true), w.name + ' 被有把握地认成 ' + g.words[r.word].name); } });
+  assert.ok(right / n >= .95, `${right}/${n}`);
+  const desk = W.GROUPS.find(g => g.id === 'desk'); for (const c of CASES.眼镜) assert.deepEqual(judge(desk, c), { word: 2, sure: [true, true] });
+  // 每件随手偏半格、大小差一档、另加一件无关小图元
+  const r = G.rng(3); let m = 0, ok = 0; for (let k = 0; k < 4; k++) each((g, w, i, ps) => { const c = ps.slice(0, 7).map(p => ({ ...p, x: p.x + (r() - .5), y: p.y + (r() - .5), size: Math.min(5, Math.max(1, p.size + Math.round(r() * 2 - 1) / 2)) })); c.push({ shape: 'circle', x: r() * 6, y: r() * 6, size: 1, rot: 0 }); m++; ok += judge(g, c).word === i; });
+  assert.ok(ok / m >= .95, `抖动后 ${ok}/${m}`);
 });
-test('每词两套不同原型；画完后两档门槛都能认对，镜像后分数不变', () => {
+test('连着调同一件的大小算一步：撤销一次回到调之前，双人回放只算一帧', () => {
+  const g = started(), { id } = g.act(0, { type: 'add', shape: 'tri', x: 3, y: 3 }), a = mine(g); for (const by of [1, 1, 1, -1]) assert.ok(g.act(0, { type: 'resize', id, by }).ok);
+  assert.equal(mine(g)[0].size, 3); assert.equal(g.frames(0).length, 2); g.act(0, { type: 'undo' }); assert.deepEqual(mine(g), a); assert.equal(g.act(0, { type: 'resize', id, by: 1 }).ok, true); g.act(0, { type: 'rotate', id }); g.act(0, { type: 'resize', id, by: 1 }); g.act(0, { type: 'undo' }); assert.deepEqual([mine(g)[0].size, mine(g)[0].rot], [2.5, 45]);
+});
+test('默契称号：六次、八次、十次各升一级', () => { assert.deepEqual([0, 5, 6, 7, 8, 9, 10].map(n => M.bond(n).name), ['默契养成中', '默契养成中', '默契搭档', '默契搭档', '心有灵犀', '心有灵犀', '最佳拍档']); assert.equal(M.bond(7).next.min, 8); assert.equal(M.bond(10).next, null); });
+test('每词至少三套不同原型；画完后两档门槛都能认对，镜像后分数不变', () => {
   each((g, w, i, ps) => {
-    assert.equal(w.protos.length, 2, w.name); const f = w.protos.map(p => A.features(A.toPieces(p))); assert.ok(A.compare(f[0], f[1]).score < .9, w.name);
+    assert.ok(w.protos.length >= 3, w.name); const f = w.protos.map(p => A.features(A.toPieces(p))); f.forEach((a, x) => f.slice(0, x).forEach(b => assert.ok(A.compare(a, b).score < .95, w.name + ' 有两套几乎一样')));
     const [a, b] = A.rank(g.name, ps); assert.equal(a.word, i); near(a.score, 1); assert.ok(a.score - b.score >= .2, w.name + ' 与 ' + g.words[b.word].name);
     const flip = ps.map(p => S.clamp({ ...p, x: 6 - p.x, rot: (360 - p.rot) % 360 })); near(A.rank(g.name, flip)[0].score, 1);
   });
 });
 const look = (pieces, now, o = {}) => ({ phase: 'play', seat: 1, target: 5, locked: false, guesses: {}, limit: 45000, now, groupName: '院子内外', boards: [{ pieces }, { pieces: [] }, { pieces: [] }], ...o });
 const house = A.toPieces(W.GROUPS[0].words[0].protos[0]);
-test('门槛：甲三件就猜，乙等到四件；最后 6 秒取最高非零分；空画不猜', () => {
-  const three = house.slice(0, 3), one = house.slice(0, 1);
-  assert.equal(A.decide(look(three, 12000), A.STYLES[1])[0].word, 0); assert.equal(A.decide(look(three, 12000), A.STYLES[2]).length, 0); assert.equal(A.decide(look(house, 12000), A.STYLES[2])[0].word, 0);
+test('门槛：墙和屋顶两件甲就猜，乙等到第三件；最后 6 秒取最高非零分；空画不猜', () => {
+  const two = house.slice(0, 2), three = house.slice(0, 3), one = house.slice(0, 1);
+  assert.equal(A.decide(look(two, 12000), A.STYLES[1])[0].word, 0); assert.equal(A.decide(look(two, 12000), A.STYLES[2]).length, 0); assert.equal(A.decide(look(three, 12000), A.STYLES[2])[0].word, 0);
   assert.equal(A.decide(look(one, 38999), A.STYLES[1]).length, 0); const g = A.decide(look(one, 39000), A.STYLES[1])[0]; assert.equal(g.why.sure, false); assert.ok(g.why.top.score > 0);
   assert.equal(A.decide(look([], 42000), A.STYLES[1]).length, 0);
   assert.equal(A.decide(look(one, 77999, { limit: 90000 }), A.STYLES[1]).length, 0); assert.equal(A.decide(look(one, 78000, { limit: 90000 }), A.STYLES[1]).length, 1, '慢速局同比放大');
@@ -215,13 +224,11 @@ test('保密：对调不可见的词号、换掉别人的暗猜，机器动作�
     assert.deepEqual(run([2, 1, 0], false), base); assert.deepEqual(run([3, 1, 2], true), base);
   }
 });
-test('可解释的误判：风筝先画两个三角一条线，12 秒时甲乙都当成大树', () => {
-  for (const seat of [1, 2]) {
-    const g = started({ seed: 3, group: 0, machines: [seat], targets: seat === 1 ? [5, 0, 3] : [5, 3, 0] });
-    drawing(g, 0, A.toPieces(W.GROUPS[0].words[5].protos[0]), 2000, 3000); g.advanceTo(45000);
-    const v = g.view(0), r = v.reasons.find(q => q.to === 0); assert.deepEqual([r.word, v.answers[0], r.why.pieces.length, r.why.sure], [1, 5, 3, true]);
-    assert.equal(A.rank(v.groupName, v.boards[0].pieces)[0].word, 5, '画完后其实最像风筝'); assert.equal(item(v.score, seat, 'miss').to, 0);
-  }
+test('可解释的误判：热气球先画弧顶和横线，甲当成帐篷；画完其实认得出', () => {
+  const trip = W.GROUPS.findIndex(g => g.id === 'trip'), g = started({ seed: 3, group: trip, machines: [1], targets: [1, 0, 2] }), ps = A.toPieces(W.GROUPS[trip].words[1].protos[1]);
+  drawing(g, 0, ps.slice(0, 2), 2000, 1000); drawing(g, 0, ps.slice(2), 9500, 1000); g.advanceTo(45000);
+  const v = g.view(0), r = v.reasons.find(q => q.to === 0); assert.deepEqual([r.word, v.answers[0], r.why.pieces.length, r.why.sure], [3, 1, 2, true]);
+  assert.equal(A.rank(v.groupName, v.boards[0].pieces)[0].word, 1); assert.equal(item(v.score, 1, 'miss').to, 0);
 });
 test('机器猜完且画完即收笔；同种子重复一致；依据与结算对得上', () => {
   for (let seed = 0; seed < 60; seed++) {

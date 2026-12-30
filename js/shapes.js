@@ -1,7 +1,7 @@
 /* 图元几何：只含规则与形状参数，不接触词语或局面。坐标为 6×6 网格，y 向下。 */
 (function (root) {
   'use strict';
-  const GRID = 6, MAX_PIECES = 8, MIN_SIZE = 1, MAX_SIZE = 5;
+  const GRID = 6, MAX_PIECES = 8, MIN_SIZE = 1, MAX_SIZE = 5, SIZE_STEP = 0.5;
   const SHAPES = {
     circle: { name: '圆', w: 1, h: 1 },
     line: { name: '线', w: 1, h: 0 },
@@ -66,7 +66,7 @@
       : (p.shape === 'tri' ? '尖朝' : '拱向') + ['上', '右上', '右', '右下', '下', '左下', '左', '左上'][p.rot / 45] + '的';
     return where + (p.shape === 'tri' || p.shape === 'arc' ? turn + big : big + turn) + name;
   }
-  const api = { tell, GRID, MAX_PIECES, MIN_SIZE, MAX_SIZE, SHAPES, SHAPE_IDS, outline, bbox, clamp, pathOf, hits };
+  const api = { tell, GRID, MAX_PIECES, MIN_SIZE, MAX_SIZE, SIZE_STEP, SHAPES, SHAPE_IDS, outline, bbox, clamp, pathOf, hits };
   root.QH = Object.assign(root.QH || {}, { shapes: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
