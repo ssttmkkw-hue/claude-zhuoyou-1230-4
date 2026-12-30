@@ -39,6 +39,8 @@ const { targetId } = await cdp('Target.createTarget', { url: 'about:blank' });
 session = (await cdp('Target.attachToTarget', { targetId, flatten: true })).sessionId;
 for (const d of ['Page', 'Runtime', 'Log', 'Network']) await cdp(d + '.enable');
 await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+// 测试用：可把页面的单调时钟往前拨。每次少于 1 秒，避免被逻辑钟当成冻结。
+await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `{const p=performance.now.bind(performance);window.__skew=0;performance.now=()=>p()+window.__skew}` });
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const js = async x => { const r = await cdp('Runtime.evaluate', { expression: x, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description + '\n' + x); return r.result.value; };
@@ -51,6 +53,11 @@ const tapCell = async (x, y) => tapXY(...await cell(x, y));
 const count = () => js(`document.querySelectorAll('#ink path').length`);
 const d0 = () => js(`document.querySelector('#ink').innerHTML`);
 const hold = async (s, ms) => { await touch('touchStart', ...await mid(s)); await sleep(ms); await touch('touchEnd'); await sleep(60); };
+const skip = ms => js(`(async()=>{let left=${ms};while(left>0&&document.querySelector('#board')){const t=performance.now();__skew+=Math.max(0,Math.min(left,800)-115);await new Promise(r=>setTimeout(r,115));left-=performance.now()-t}})()`);
+const draw = async () => { await tap('#draw'); await skip(3000); };
+const time = () => js(`+document.querySelector('.time').textContent`);
+const setHidden = v => js(`Object.defineProperty(document,'hidden',{configurable:true,value:${v}});document.dispatchEvent(new Event('visibilitychange'))`);
+const toResult = async () => { await hold('#finish', 850); assert.match(await js(`document.querySelector('#wait').innerText`), /已收笔/); await tap('#skip'); await sleep(550); };
 const shot = async name => writeFileSync(path.join(SHOTS, name + '.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'));
 const text = () => js(`document.querySelector('#app').innerText`);
 const open = async q => { await cdp('Page.navigate', { url: BASE + q }); for (let i = 0; i < 100; i++) { await sleep(30); if (await js(`location.href.includes('/sub/')&&document.readyState==='complete'&&!!document.querySelector('#go')`)) return; } throw new Error('页面未加载'); };
@@ -68,7 +75,7 @@ try {
     await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true });
     await open('?seed=7&group=0');
     await step(at + '开始页、看题页布局', async () => {
-      await layout('首页', true); await shot(`${w}-1首页`); await tap('#go'); await layout('看题', true); await shot(`${w}-2看题`); await tap('#draw'); await layout('作画');
+      await layout('首页', true); await shot(`${w}-1首页`); await tap('#go'); await layout('看题', true); await shot(`${w}-2看题`); await tap('#draw'); await layout('倒数'); assert.ok(await js(`+document.querySelector('#count').textContent`) >= 2); await shot(`${w}-2b倒数`); await tap('[data-tool=circle]'); await tapCell(2.5, 2.5); assert.equal(await count(), 0, '倒数中不落笔'); await tap('[data-do=cancel]'); await skip(3000); assert.equal(await js(`document.querySelector('#count').textContent`), ''); await layout('作画');
       assert.ok(await js(`document.querySelector('#board').getBoundingClientRect().width/6.2`) >= 44, '格子不足 44px');
     });
     await step(at + '工具一次一件；再点工具、滑出画板都能取消', async () => {
@@ -88,7 +95,7 @@ try {
     });
     await step(at + '猜词面板：两步提交、取消、禁用项，画面持续更新', async () => {
       await tap('.rival[data-seat="1"]'); await layout('猜词面板');
-      const k = await js(`document.querySelectorAll('.big path').length`); await sleep(4300);
+      const k = await js(`document.querySelectorAll('.big path').length`); const t0 = await js(`+document.querySelector('.sheet .time').textContent`); await skip(4300); assert.ok(await js(`+document.querySelector('.sheet .time').textContent`) <= t0 - 4, '面板里仍走表');
       assert.ok(await js(`document.querySelectorAll('.big path').length`) > k, '面板打开时应继续进笔'); await shot(`${w}-3猜词`);
       const own = await js(`[...document.querySelectorAll('.pick')].findIndex(b=>b.innerText.includes('你在画'))`);
       await tap(`[data-word="${own}"]`); assert.equal(await js(`document.querySelector('[data-submit]').disabled`), true);
@@ -109,20 +116,45 @@ try {
       assert.equal(await count(), 8); await tap('[data-tool=arc]'); await tapCell(2.5, 2.5); assert.equal(await count(), 8);
       assert.match(await js(`document.querySelector('#hint').textContent`), /最多放 8 件/); await layout('满画'); await shot(`${w}-4作画`);
       await hold('#finish', 250); assert.equal(await js(`!!document.querySelector('#board')`), true);
-      await hold('#finish', 850); assert.match(await text(), /甲画的是/); await layout('揭晓', true); await shot(`${w}-5揭晓`);
+      await hold('#finish', 850); assert.equal(await js(`document.querySelector('#finish').disabled`), true); await layout('收笔后等待'); await shot(`${w}-4b等待`);
+      const before = await d0(); await tapCell(2.5, 2.5); await tap('.rival[data-seat="1"]'); assert.equal(await d0(), before); assert.equal(await js(`!!document.querySelector('dialog[open]')`), false, '收笔后不能再猜');
+      await tap('#skip'); await sleep(550); assert.match(await text(), /甲画的是/); await layout('揭晓', true); await shot(`${w}-5揭晓`);
+      const cards = await js(`[...document.querySelectorAll('.result')].map(c=>({t:c.querySelector('.total').textContent,i:[...c.querySelectorAll('.ledger b')].map(b=>b.textContent)}))`), num = x => +x.replace('−', '-');
+      assert.equal(cards.length, 3); for (const c of cards) assert.equal(num(c.t), c.i.reduce((n, x) => n + num(x), 0), '界面总分等于流水之和');
     });
-    await step(at + '同题重开', async () => { await tap('#again'); assert.match(await text(), /院子内外/); await tap('#draw'); assert.equal(await count(), 0); await tap('#quit'); assert.match(await text(), /抢画快猜/); });
+    await step(at + '同题重开', async () => { await tap('#again'); assert.match(await text(), /院子内外/); await draw(); assert.equal(await count(), 0); await tap('#quit'); assert.match(await text(), /抢画快猜/); });
   }
   await step('键盘：画板落笔、选中、删除，按住回车收笔', async () => {
-    await open('?seed=3&group=1'); await tap('#go'); await tap('#draw');
+    await open('?seed=3&group=1'); await tap('#go'); await draw();
     const key = async (key, ms = 0) => { const o = { key, code: key, windowsVirtualKeyCode: { Enter: 13, ArrowRight: 39, Delete: 46 }[key] }; await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...o, ...(key === 'Enter' ? { text: '\r' } : {}) }); await sleep(ms); await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...o }); await sleep(40); };
     await js(`document.querySelector('[data-tool=circle]').click();document.querySelector('#board').focus()`);
     await key('ArrowRight'); await key('Enter'); assert.equal(await count(), 1); await key('Delete'); assert.equal(await count(), 0);
-    await js(`document.querySelector('#finish').focus()`); await key('Enter', 850); assert.match(await text(), /乙画的是/);
+    await js(`document.querySelector('#finish').focus()`); await key('Enter', 850); await js(`document.querySelector('#skip').click()`); await sleep(550); assert.match(await text(), /乙画的是/);
+  });
+  await step('切后台十秒：不走表、甲乙不画、遮屏，点继续才走', async () => {
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 2, mobile: true });
+    await open('?seed=7&group=0'); await tap('#go'); await draw(); await skip(5000); await tap('.rival[data-seat="1"]');
+    const snap = () => js(`[...document.querySelectorAll('.time')].map(e=>e.textContent)+'|'+document.querySelectorAll('.rival path').length`), a = await snap();
+    await setHidden(true); await skip(10000); assert.equal(await snap(), a); await setHidden(false); await skip(3000); assert.equal(await snap(), a, '回到前台但未点继续');
+    assert.ok(await js(`(()=>{const p=document.querySelector('#pause'),r=p.getBoundingClientRect();return p.open&&r.width>=innerWidth&&r.height>=innerHeight&&document.elementFromPoint(20,20)&&p.contains(document.elementFromPoint(20,20))})()`), '遮屏应盖满');
+    await shot('320-6暂停'); await tap('#resume'); assert.equal(await js(`!!document.querySelector('#sheet[open]')`), true, '回到原来的猜词面板'); const t = await time(); await skip(2000); assert.ok(await time() < t);
+    await tap('[data-close]');
+  });
+  await step('时间到自动揭晓，拖动中的修改作废，紧接着的误点不翻页', async () => {
+    await tap('[data-tool=rect]'); await tapCell(2.5, 2.5);
+    await skip(1000 * (await time() - 5)); assert.ok(await js(`document.querySelector('.time').classList.contains('late')`)); await shot('320-7最后几秒');
+    await touch('touchStart', ...await cell(2.5, 2.5)); await touch('touchMove', ...await cell(4.5, 4.5)); await skip(6000); await touch('touchEnd');
+    assert.match(await text(), /时间到，你这轮 −3 分/); await js(`document.querySelector('#next').click()`); assert.match(await text(), /时间到/);
+    await sleep(550); await tap('#next'); assert.match(await text(), /你要画的是/);
+  });
+  await step('真实走满一局 45 秒（不拨钟），误差在 1 秒内', async () => {
+    await open('?seed=7&group=0'); await tap('#go'); await tap('#draw'); const t0 = Date.now();
+    while (await js(`!!document.querySelector('#board')`)) { await sleep(50); assert.ok(Date.now() - t0 < 60000); }
+    const d = (Date.now() - t0) / 1000; console.log('  实测', d.toFixed(2), '秒，含倒数 3 秒'); assert.ok(Math.abs(d - 48) < 1);
   });
   await step('断网后仍能换题并完成一局', async () => {
     await cdp('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
-    const k = requests.length; await tap('#next'); await tap('#draw'); await tap('[data-tool=tri]'); await tapCell(2.5, 2.5); await hold('#finish', 850); assert.match(await text(), /甲画的是/); assert.equal(requests.length, k);
+    const k = requests.length; await sleep(550); await tap('#next'); await draw(); await tap('[data-tool=tri]'); await tapCell(2.5, 2.5); await toResult(); assert.match(await text(), /甲画的是/); assert.equal(requests.length, k);
   });
   await step('控制台无错误，只请求本站资源', async () => { assert.deepEqual(errors, []); assert.deepEqual(requests.filter(u => !u.startsWith(BASE) && !u.startsWith('data:') && u !== 'about:blank'), []); });
   // 原型一览，供人工看图

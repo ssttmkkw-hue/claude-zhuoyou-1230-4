@@ -33,10 +33,13 @@ svg{display:block}
 .word.mine{background:var(--s0);color:#fff;font-weight:700}
 .word.mine small{margin-left:auto}
 .results{display:grid;gap:10px}
-.result{display:grid;grid-template-columns:104px 1fr;gap:12px;align-items:center;background:var(--paper);border-radius:10px;padding:6px}
-.result svg{width:104px;height:104px}
+.result{display:grid;grid-template-columns:84px 1fr auto;gap:12px;align-items:center;background:var(--paper);border-radius:10px;padding:6px}
+.result svg{width:84px;height:84px}
 .result strong{display:block;font-size:22px;color:var(--ink)}
-.result p{color:var(--ink)}
+.total{font-size:32px;line-height:1;padding-right:8px;font-variant-numeric:tabular-nums}
+.ledger{grid-column:1/-1;list-style:none;margin:0;padding:4px 8px 2px;border-top:1px solid var(--rule);color:var(--ink);font-size:14px}
+.ledger li{display:flex;justify-content:space-between;gap:12px;padding:2px 0}
+.ledger b{font-variant-numeric:tabular-nums}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 
 /* 作画台 */
@@ -44,6 +47,10 @@ svg{display:block}
 .top{display:flex;align-items:center;gap:6px;min-height:44px}
 .goal{flex:1;font-size:21px;font-weight:800;color:var(--s0);white-space:nowrap}
 .goal small{font-size:14px;font-weight:400;color:var(--soft);margin-right:6px}
+.time{font-size:26px;font-weight:800;line-height:1;min-width:1.3em;text-align:center;font-variant-numeric:tabular-nums}
+.time.late{background:#a01818;color:#fff;border-radius:6px;padding:4px 0}
+#count{font-size:3.4px;font-weight:900;fill:var(--ink);text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.wait{flex:none;min-height:100px;display:grid;gap:6px;align-content:center;text-align:center}
 .rivals{display:grid;grid-template-columns:1fr 1fr;gap:8px;flex:none}
 .rival{display:flex;align-items:center;gap:6px;padding:2px 6px 2px 2px;border-color:currentColor;text-align:left;min-width:0}
 .rival svg{width:clamp(84px,14.5dvh,124px);aspect-ratio:1;flex:none}
@@ -66,6 +73,10 @@ svg{display:block}
 .finish{position:relative;overflow:hidden;background:var(--go)!important;font-weight:700;min-width:92px}
 .finish i{position:absolute;inset:0;background:var(--ink);opacity:.28;transform:scaleX(0);transform-origin:left}
 .finish.hold i{transform:scaleX(1);transition:transform .7s linear}
+
+/* 暂停遮屏：不透明，盖住词语和画面 */
+#pause{width:100%;max-width:none;height:100dvh;border-radius:0;margin:0}
+.pausebox{min-height:100%;max-width:360px;margin:0 auto;padding:24px;display:grid;gap:12px;align-content:center;text-align:center}
 
 /* 猜词面板 */
 dialog{border:0;padding:0;margin:auto auto 0;width:100%;max-width:480px;max-height:100dvh;background:var(--desk);color:var(--ink);border-radius:16px 16px 0 0;overflow-y:auto}
