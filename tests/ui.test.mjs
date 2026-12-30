@@ -63,13 +63,34 @@ const setHidden = v => js(`Object.defineProperty(document,'hidden',{configurable
 const toResult = async () => { await hold('#finish', 850); assert.match(await js(`document.querySelector('#wait').innerText`), /已收笔/); await tap('#skip'); await sleep(550); };
 const shot = async name => writeFileSync(path.join(SHOTS, name + '.png'), Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64'));
 const text = () => js(`document.querySelector('#app').innerText`);
-const open = async q => { await cdp('Page.navigate', { url: BASE + q }); for (let i = 0; i < 100; i++) { await sleep(30); if (await js(`location.href.includes('/sub/')&&document.readyState==='complete'&&!!document.querySelector('#go')`)) return; } throw new Error('页面未加载'); };
+const open = async (q, keep) => { const wipe = keep ? null : (await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'try{localStorage.clear()}catch{}' })).identifier; try { await cdp('Page.navigate', { url: BASE + q }); for (let i = 0; i < 100; i++) { await sleep(30); if (await js(`location.href.includes('/sub/')&&document.readyState==='complete'&&!!document.querySelector('#go')`)) return; } throw new Error('页面未加载'); } finally { if (wipe) await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: wipe }); } };
 const layout = async (label, scroll) => {
   const r = await js(`(()=>{const W=innerWidth,H=innerHeight,root=document.querySelector('dialog[open]')||document.querySelector('#app');
     const bad=[...root.querySelectorAll('button')].filter(b=>b.offsetParent&&!(b.closest('dialog')&&root.id==='app')).map(b=>{const r=b.getBoundingClientRect();return {t:b.innerText||b.id,w:r.width,h:r.height,out:r.left<-.5||r.right>W+.5||(!${!!scroll}&&(r.top<-.5||r.bottom>H+.5)),over:b.scrollWidth>b.clientWidth+1}}).filter(b=>b.w<44||b.h<44||b.out||b.over);
     return {bad,wide:document.documentElement.scrollWidth>W,tall:document.documentElement.scrollHeight>H}})()`);
   assert.deepEqual(r, { bad: [], wide: false, tall: false }, label);
 };
+/* 双人打一轮。shots 有值时顺便检查布局并截图。返回猜中次数。 */
+const WORDS = `QH.words.GROUPS.flatMap(g=>g.words.map(w=>w.name))`;
+const sealed = async label => { assert.equal(await js(`!!document.querySelector('#take')`), true, label + '：应在交接页'); assert.equal(await js(`(()=>{const h=document.querySelector('#app').innerHTML;return ${WORDS}.some(w=>h.includes(w))||!!document.querySelector('#app svg')})()`), false, label + '：交接页不应留有词或画'); };
+async function duoRound(k, shots) {
+  const look = async n => { if (shots) { await layout(n, n !== '录制'); await shot(shots + n); } };
+  if (k === 0) await tap('#go-duo');
+  const first = k % 2, own = [];
+  for (const seat of [first, 1 - first]) {
+    await sealed('画前'); assert.match(await text(), seat ? /请交给\s*▲ 玩家二/ : /请交给\s*● 玩家一/); await look('交接'); await sleep(520); await tap('#take');
+    own[seat] = await js(`[...document.querySelectorAll('.word')].findIndex(e=>e.classList.contains('mine'))`); await look('看词'); await draw();
+    for (const [s, x, y] of [['rect', 2.5, 4.5], ['circle', 2.5, 1.5]]) { await tap(`[data-tool=${s}]`); await tapCell(x, y); } await tap('[data-do=rotate]'); await look('录制'); await hold('#finish', 850);
+  }
+  assert.match(await text(), first ? /玩家一，猜猜玩家二画的/ : /玩家二，猜猜玩家一画的/); let n = 0;
+  for (const seat of [1 - first, first]) {
+    if (seat === first) { await sealed('猜前'); await sleep(520); await tap('#take'); }
+    assert.match(await js(`document.querySelector('#step').textContent`), /第 0 步，共 2 步/); await sleep(850); assert.match(await js(`document.querySelector('#step').textContent`), /第 1 步/); await tap('#replay'); assert.equal(await js(`document.querySelectorAll('#film path').length`), 2);
+    await tap(`[data-word="${own[seat]}"]`); assert.equal(await js(`document.querySelector('#submit').disabled`), true); const right = k % 2 === 0 || seat === 0, w = right ? own[1 - seat] : [0, 1, 2].find(i => !own.includes(i)); n += right;
+    await tap(`[data-word="${w}"]`); await look('回放'); await sleep(300); await tap('#submit');
+  }
+  assert.match(await text(), new RegExp(`猜中 ${n} 次，两人各得 ${n} 分`)); await look('揭晓'); await sleep(520); return n;
+}
 let passed = 0; const step = async (name, f) => { try { await f(); passed++; console.log('✓', name); } catch (e) { await shot('失败').catch(() => {}); console.error('✗', name); throw e; } };
 
 try {
@@ -132,7 +153,9 @@ try {
         await layout('依据', true); if (!s) await shot(`${w}-6依据`); await tap('#why [data-close]'); assert.equal(await js(`!!document.querySelector('dialog[open]')`), false);
       }
     });
-    await step(at + '同题重开', async () => { await tap('#again'); assert.match(await text(), /院子内外/); await draw(); assert.equal(await count(), 0); await tap('#quit'); assert.match(await text(), /抢画快猜/); });
+    await step(at + '下一轮、退出续玩、放弃要点两次', async () => { await tap('#next'); assert.match(await text(), /第 2 轮/); await draw(); assert.equal(await count(), 0); await tap('[data-tool=arc]'); await tapCell(2.5, 2.5); await tap('#quit'); assert.match(await text(), /继续单人局第 2 轮/); await layout('有存档的首页', true); await shot(`${w}-1b首页续玩`);
+      await tap('#go'); assert.match(await text(), /再点一次，放弃单人局第 2 轮/); await tap('#resume-match'); assert.match(await js(`document.querySelector('#pause').innerText`), /接着玩第 2 轮/); await tap('#resume'); assert.equal(await count(), 1); });
+    await step(at + '双人：交接页不留词和画，录制、回放、揭晓布局', async () => { await open('?seed=5&group=2'); await duoRound(0, `${w}-9双人`); });
   }
   await step('误判可解释：画风筝先放两个三角一条线，机器猜成大树并说明', async () => {
     await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
@@ -174,6 +197,38 @@ try {
     console.log('  实测', wall.toFixed(2), '秒，含倒数 3 秒；环境停顿', JSON.stringify(gaps), '应扣', lost.toFixed(2), '秒');
     assert.ok(Math.abs(wall - lost - 48) < 1 + gaps.length * .2);
   });
+  await step('刷新续玩：画、猜词、时间都在，先遮住再继续；甲乙的画也一致', async () => {
+    await open('?seed=7&group=0'); await tap('#go'); await draw(); await tap('[data-tool=rect]'); await tapCell(2.5, 4.5); await tap('[data-tool=tri]'); await tapCell(2.5, 1.5); await tap('.rival[data-seat="1"]');
+    await js(`[...document.querySelectorAll('.pick')].find(b=>b.getAttribute('aria-disabled')==='false').click()`); await tap('[data-submit]'); await skip(9000);
+    const snap = () => js(`document.querySelector('#ink').innerHTML+[...document.querySelectorAll('.rival')].map(b=>b.innerHTML).join('')`), a = await snap(), t = await time();
+    await open('?seed=7&group=0', true); assert.match(await text(), /继续单人局第 1 轮/); await tap('#resume-match'); assert.ok(await js(`document.querySelector('#pause').open`)); await skip(3000); assert.ok(Math.abs(await time() - t) <= 1, '没点继续不走表'); assert.equal(await snap(), a); await shot('390-10续玩遮屏');
+    await tap('#resume'); await skip(2000); assert.ok(await time() < t);
+  });
+  await step('慢速单人完整五轮：总榜合计对得上，可回看，刷新后还在，同题重玩', async () => {
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 2, mobile: true });
+    await open('?seed=7&group=0'); await tap('.seg label:nth-child(2)'); await tap('#go'); assert.match(await text(), /倒数 6 秒，然后走 90 秒/); const sum = [0, 0, 0], num = x => +x.replace('−', '-'); let word;
+    for (let k = 0; k < 5; k++) {
+      assert.match(await text(), new RegExp(`第 ${k + 1} 轮，共 5 轮`)); if (!k) word = await js(`document.querySelector('.mine').textContent`); await tap('#draw'); await skip(6000); if (!k) assert.ok(await time() > 80);
+      await tap('[data-tool=circle]'); await tapCell(2.5, 2.5); await toResult(); (await js(`[...document.querySelectorAll('.total')].map(e=>e.textContent)`)).forEach((x, i) => { sum[i] += num(x); });
+      assert.deepEqual((await js(`[...document.querySelectorAll('.sum b')].map(e=>e.textContent.split(' ')[2])`)).map(num), sum); if (k === 1) { await layout('轮间', true); await js(`document.querySelector('.sum').scrollIntoView()`); await shot('320-11轮间'); } await tap('#next');
+    }
+    const table = () => js(`[...document.querySelectorAll('.sumrow b')].map(e=>e.textContent)`); assert.deepEqual((await table()).map(num), sum); await layout('总榜', true); await shot('320-12总榜');
+    await sleep(520); await tap('[data-round="2"]'); assert.match(await text(), /第 3 轮，共 5 轮/); await sleep(520); await tap('[data-why="0"]'); await tap('#why [data-close]'); await tap('#next'); assert.deepEqual((await table()).map(num), sum);
+    await open('?seed=7&group=0', true); assert.match(await text(), /看上一局的总榜/); await tap('#resume-match'); assert.deepEqual((await table()).map(num), sum, '刷新后不重复结算'); await sleep(520); await tap('#again-same'); assert.equal(await js(`document.querySelector('.mine').textContent`), word);
+  });
+  await step('双人完整五轮；切后台与刷新都先回交接页', async () => {
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await open('?seed=5&group=2'); await tap('#go-duo'); await sleep(520); await tap('#take'); const flick = async l => { await setHidden(true); await sealed(l); await setHidden(false); await sealed(l); await sleep(520); await tap('#take'); };
+    await flick('看词时切走'); await draw(); await tap('[data-tool=arc]'); await tapCell(2.5, 2.5); await skip(4000); const t = await time(); await setHidden(true); await sealed('录制时切走'); await skip(8000); await setHidden(false); await sleep(520); await tap('#take'); assert.equal(await count(), 1); assert.ok(Math.abs(await time() - t) <= 1);
+    await open('?seed=5&group=2', true); await tap('#resume-match'); await sealed('刷新后'); assert.match(await text(), /接着画/); await sleep(520); await tap('#take'); assert.equal(await count(), 1); await skip(50000); assert.match(await text(), /请交给\s*▲ 玩家二/, '录制超时即交接');
+    await open('?seed=5&group=2'); let n = 0; for (let k = 0; k < 5; k++) { n += await duoRound(k); await tap('#next'); } assert.equal(n, 8);
+    assert.match(await text(), /十次里猜中 8 次/); await layout('双人总榜', true); await shot('390-13双人总榜'); await sleep(520); await tap('[data-round="1"]'); assert.match(await text(), /猜中 1 次/);
+  });
+  await step('存储被禁：提示无法续玩，仍可玩，不刷新能续', async () => {
+    const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window,'localStorage',{get(){throw new Error('禁用')}})` });
+    await open('?seed=7&group=0'); assert.match(await text(), /本局无法续玩/); await tap('#go'); assert.match(await text(), /本局无法续玩/); await draw(); await tap('[data-tool=arc]'); await tapCell(2.5, 2.5); await tap('#quit'); await tap('#resume-match'); await tap('#resume'); assert.equal(await count(), 1); await toResult(); assert.match(await text(), /甲画的是/);
+    await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+  });
   await step('断网后仍能换题并完成一局', async () => {
     await cdp('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
     const k = requests.length; await sleep(550); await tap('#next'); await draw(); await tap('[data-tool=tri]'); await tapCell(2.5, 2.5); await toResult(); assert.match(await text(), /甲画的是/); assert.equal(requests.length, k);
@@ -181,8 +236,8 @@ try {
   await step('控制台无错误，只请求本站资源', async () => { assert.deepEqual(errors, []); assert.deepEqual(requests.filter(u => !u.startsWith(BASE) && !u.startsWith('data:') && u !== 'about:blank'), []); });
   // 原型一览，供人工看图
   await cdp('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
-  await cdp('Emulation.setDeviceMetricsOverride', { width: 780, height: 640, deviceScaleFactor: 1.5, mobile: false });
-  await js(`document.body.innerHTML='<div style="display:grid;grid-template-columns:repeat(6,120px);gap:8px;padding:8px">'+QH.words.GROUPS.flatMap(g=>g.words.flatMap(w=>w.protos.map(ps=>'<div><svg style="background:#fff" viewBox="0 0 6 6">'+ps.map(([shape,x,y,size,rot])=>'<path class="ink fill" style="fill-opacity:0" d="'+QH.shapes.pathOf(QH.shapes.clamp({shape,x,y,size,rot}))+'"/>').join('')+'</svg>'+w.name+'</div>'))).join('')+'</div>'`);
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1560, height: 1180, deviceScaleFactor: 1.5, mobile: false });
+  await js(`document.body.innerHTML='<div style="display:grid;grid-template-columns:repeat(12,120px);gap:8px;padding:8px">'+QH.words.GROUPS.flatMap(g=>g.words.flatMap(w=>w.protos.map(ps=>'<div><svg style="background:#fff" viewBox="0 0 6 6">'+ps.map(([shape,x,y,size,rot])=>'<path class="ink fill" style="fill-opacity:0" d="'+QH.shapes.pathOf(QH.shapes.clamp({shape,x,y,size,rot}))+'"/>').join('')+'</svg>'+w.name+'</div>'))).join('')+'</div>'`);
   await shot('原型一览');
   console.log(`\n${passed} 项通过，截图在 ${SHOTS}`);
 } finally { ws.close(); chrome.kill(); server.close(); await sleep(300); await rm(prof, { recursive: true, force: true, maxRetries: 5 }).catch(() => {}); }

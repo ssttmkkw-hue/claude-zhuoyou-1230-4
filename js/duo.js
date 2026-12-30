@@ -1,0 +1,53 @@
+/* 同机双人一轮的裁判：两人先后私下录制一幅画，再互看回放各猜一次。没有速度奖励，每次猜中两人各得 1 分。
+   录制沿用 game.js 的单席局，所以限时、撤销、收笔的规则完全相同。
+   顺序：先画者画 → 后画者画 → 后画者猜（手机不用换手）→ 先画者猜 → 揭晓。先画者每轮轮换。 */
+(function (root) {
+  'use strict';
+  const G = root.QH && root.QH.game || require('./game.js');
+
+  function createDuo(opts) {
+    const { seed, group, round = 0, pace = 1 } = opts, order = round % 2 ? [1, 0] : [0, 1];
+    const targets = opts.targets || G.shuffled([0, 1, 2, 3, 4, 5], G.rng(seed)).slice(0, 2);
+    const optsOf = seat => ({ seed, group, round, pace, alone: true, targets: [targets[seat]] });
+    const draws = [0, 1].map(seat => opts.saved ? G.restore(optsOf(seat), opts.saved.draws[seat]) : G.createGame(optsOf(seat)));
+    const guesses = [null, null];
+    const no = reason => ({ ok: false, reason });
+
+    function turn() {
+      for (const seat of order) if (draws[seat].phase !== 'reveal') return { stage: 'draw', seat };
+      for (const seat of [order[1], order[0]]) if (guesses[seat] === null) return { stage: 'guess', seat };
+      return { stage: 'reveal', seat: null };
+    }
+    function guess(seat, word) {
+      const t = turn();
+      if (t.stage !== 'guess' || t.seat !== seat) return no('现在不能猜');
+      if (!Number.isInteger(word) || word < 0 || word > 5) return no('没有这个编号');
+      if (word === targets[seat]) return no('这是你自己的编号');
+      guesses[seat] = word; return { ok: true };
+    }
+    /* 某一席能看到的内容。没轮到时只有公开信息；轮到猜时才给对方的回放。 */
+    function view(seat) {
+      const t = turn(), open = t.stage === 'reveal', base = draws[0].view(0), mine = open || t.seat === seat;
+      return {
+        ...t, round, pace, groupName: base.groupName, words: base.words,
+        target: mine && seat !== undefined && !open ? targets[seat] : null,
+        frames: t.stage === 'guess' && mine ? draws[1 - seat].frames(0) : null,
+        answers: open ? targets.slice() : null, guesses: open ? guesses.slice() : null,
+        boards: open ? draws.map(d => d.view(0).boards[0].pieces) : null,
+        hits: open ? guesses.filter((w, i) => w === targets[1 - i]).length : null
+      };
+    }
+    if (draws.includes(null)) return null;
+    for (const seat of opts.saved ? [order[1], order[0]] : []) {
+      const w = opts.saved.guesses[seat]; if (w !== null && !guess(seat, w).ok) return null;
+    }
+    return {
+      turn, guess, view, round, get phase() { return turn().stage; },
+      recorder: seat => { const t = turn(); return t.stage === 'draw' && t.seat === seat ? draws[seat] : null; },
+      save: () => ({ draws: draws.map(d => d.save()), guesses: guesses.slice() })
+    };
+  }
+  const api = { createDuo };
+  root.QH = Object.assign(root.QH || {}, { duo: api });
+  if (typeof module !== 'undefined') module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);

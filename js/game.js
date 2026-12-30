@@ -7,7 +7,6 @@
   const W = root.QH && root.QH.words || require('./words.js');
   const C = root.QH && root.QH.score || require('./score.js');
   const AI = root.QH && root.QH.ai || require('./ai.js');
-  const SEATS = [0, 1, 2];
   const LIMIT = 45000, COUNTDOWN = 3000, DRAW_EVERY = 4000, SCAN_EVERY = 3000;
 
   function rng(seed) { // mulberry32
@@ -25,15 +24,19 @@
     return a;
   }
 
+  /* opts.pace 为 2 时是慢速局，倒数、限时、机器落笔和看图都同比放大。
+     opts.alone 为真时只有一席，用来给同机双人录制一幅画。 */
   function createGame(opts) {
+    const SEATS = opts.alone ? [0] : [0, 1, 2], pace = opts.pace || 1;
+    const limit = LIMIT * pace, countdown = COUNTDOWN * pace, drawEvery = DRAW_EVERY * pace, scanEvery = SCAN_EVERY * pace;
     const seed = opts.seed >>> 0, rand = rng(seed);
     const group = W.GROUPS[opts.group === undefined ? Math.floor(rand() * W.GROUPS.length) : opts.group];
     const dealt = shuffled([0, 1, 2, 3, 4, 5], rand).slice(0, 3), targets = opts.targets || dealt; // 指定词号只用于固定局面
-    const round = opts.round || 0, order = SEATS.map(i => (i + round) % 3); // 同刻裁决顺序，每轮轮转
-    const machines = opts.machines || [1, 2];
-    let phase = 'preview', seq = 0, now = -COUNTDOWN, drawAt = DRAW_EVERY, scanAt = SCAN_EVERY, timeUp = false, score = null;
+    const round = opts.round || 0, order = SEATS.map(i => (i + round) % SEATS.length); // 同刻裁决顺序，每轮轮转
+    const machines = opts.alone ? [] : opts.machines || [1, 2];
+    let phase = 'preview', seq = 0, now = -countdown, drawAt = drawEvery, scanAt = scanEvery, timeUp = false, score = null;
     const guesses = [], finishes = [], log = [];
-    const seats = SEATS.map(i => ({ target: targets[i], pieces: [], history: [], nextId: 1, guesses: {}, locked: false }));
+    const seats = SEATS.map(i => ({ target: targets[i], pieces: [], history: [], frames: [], nextId: 1, guesses: {}, locked: false }));
     const plans = SEATS.map(i => { // 仅画者执行用，不进入任何视图
       const ps = group.words[targets[i]].protos;
       return !machines.includes(i) ? [] : ps[Math.floor(rand() * ps.length)].slice();
@@ -47,7 +50,7 @@
     }
     function seal(byClock) {
       phase = 'reveal'; timeUp = byClock; seq++;
-      score = C.settle({ order, targets, guesses, finishes });
+      if (!opts.alone) score = C.settle({ order, targets, guesses, finishes });
     }
 
     function checkGuess(seat, to, word) {
@@ -85,7 +88,7 @@
       }
       if (a.type === 'undo') {
         if (!me.history.length) return no('没有可撤销的步骤');
-        me.pieces = me.history.pop(); return record(seat, a);
+        me.pieces = me.history.pop(); me.frames.push(me.pieces); return record(seat, a);
       }
       const i = me.pieces.findIndex(p => p.id === a.id), cur = me.pieces[i];
       let next = me.pieces.slice(), id = a.id;
@@ -113,7 +116,7 @@
         } else return no('不认识的操作');
       }
       if (a.type === 'add') me.nextId++;
-      me.history.push(me.pieces); me.pieces = next; record(seat, a);
+      me.history.push(me.pieces); me.pieces = next; me.frames.push(next); record(seat, a);
       return { ok: true, id };
     }
 
@@ -132,13 +135,13 @@
       if (!(t > now) || phase === 'preview' || phase === 'reveal') return;
       if (phase === 'count' && t >= 0) { now = 0; phase = 'play'; seq++; }
       while (phase === 'play') {
-        const next = Math.min(drawAt, scanAt, LIMIT);
+        const next = Math.min(drawAt, scanAt, limit);
         if (next > t) break;
         now = next;
-        if (now === LIMIT) { seal(true); break; } // 截止时刻本身已不接受任何动作
+        if (now === limit) { seal(true); break; } // 截止时刻本身已不接受任何动作
         const bots = order.filter(seat => machines.includes(seat)); // 同一时刻先都落笔，再都看图，最后收笔
-        if (now === drawAt) { drawAt += DRAW_EVERY; bots.forEach(machineDraw); }
-        if (now === scanAt) { scanAt += SCAN_EVERY; bots.forEach(machineScan); }
+        if (now === drawAt) { drawAt += drawEvery; bots.forEach(machineDraw); }
+        if (now === scanAt) { scanAt += scanEvery; bots.forEach(machineScan); }
         for (const seat of bots) if (machineDone(seat)) act(seat, { type: 'finish' });
       }
       if (phase !== 'reveal') now = t;
@@ -146,7 +149,7 @@
     function view(seat) {
       const open = phase === 'reveal';
       return JSON.parse(JSON.stringify({
-        phase, seq, seat, round, order, now, limit: LIMIT, groupName: group.name, words: group.words.map(w => w.name),
+        phase, seq, seat, round, order, now, limit, countdown, groupName: group.name, words: group.words.map(w => w.name),
         target: seats[seat].target, guesses: seats[seat].guesses, locked: seats[seat].locked,
         canUndo: seats[seat].history.length > 0,
         boards: seats.map(s => ({ pieces: s.pieces, locked: s.locked })),
@@ -155,9 +158,20 @@
         reasons: open ? guesses.filter(g => g.why) : null // 机器每次猜词的依据
       }));
     }
-    return { act, advanceTo, view, checkGuess, log: () => JSON.parse(JSON.stringify(log)), get phase() { return phase; }, get seq() { return seq; }, seed, round, groupIndex: W.GROUPS.indexOf(group) };
+    /* 存档：只存真人的有效动作和当前时刻，机器的部分重算即可，分数也由重放得出，不会重复结算。 */
+    const save = () => ({ acts: log.filter(l => l.seat === 0).map(l => [l.t, l.action]), t: now });
+    /* 每次有效编辑后的画面，按先后排列，供双人回放。 */
+    const frames = seat => JSON.parse(JSON.stringify(seats[seat].frames));
+    return { act, advanceTo, view, checkGuess, save, frames, log: () => JSON.parse(JSON.stringify(log)), get phase() { return phase; }, get seq() { return seq; }, seed, round, groupIndex: W.GROUPS.indexOf(group) };
   }
-  const api = { createGame, rng, LIMIT, COUNTDOWN, DRAW_EVERY, SCAN_EVERY };
+  /* 由存档重建；存档里若有不合法的动作，返回 null。 */
+  function restore(opts, saved) {
+    const g = createGame(opts);
+    for (const [t, action] of saved.acts) if (!g.act(0, action, t).ok) return null;
+    g.advanceTo(saved.t);
+    return g;
+  }
+  const api = { createGame, restore, shuffled, rng, LIMIT, COUNTDOWN, DRAW_EVERY, SCAN_EVERY };
   root.QH = Object.assign(root.QH || {}, { game: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

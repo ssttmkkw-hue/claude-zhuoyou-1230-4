@@ -21,7 +21,13 @@
     return hit;
   }
   /* 占用的格子。闭合形按面积取样；线和弧按笔迹取样，压在格线上时两侧都算。 */
+  const seen = new Map(); // 重放整局会反复看同一件图元，结果记下来
   function cells(p) {
+    const key = [p.shape, p.x, p.y, p.size, p.rot].join();
+    if (!seen.has(key)) { if (seen.size > 2000) seen.clear(); seen.set(key, scanCells(p)); }
+    return seen.get(key);
+  }
+  function scanCells(p) {
     const o = S.outline(p), set = new Set(), N = S.GRID;
     const put = (x, y) => { const c = Math.floor(x), r = Math.floor(y); if (c >= 0 && r >= 0 && c < N && r < N) set.add(r * N + c); };
     if (p.shape === 'line' || p.shape === 'arc') {

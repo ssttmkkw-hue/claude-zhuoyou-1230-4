@@ -1,69 +1,196 @@
 (function () {
   'use strict';
-  const { shapes: S, game: G, words: W, clock: K, ai: A } = window.QH;
+  const { shapes: S, words: W, clock: K, ai: A, match: M } = window.QH;
   const app = document.getElementById('app'), live = document.getElementById('live');
   const SEAT = [{ name: '你', mark: '●' }, { name: '甲', mark: '▲' }, { name: '乙', mark: '■' }];
+  const PLAYERS = [{ name: '玩家一', mark: '●' }, { name: '玩家二', mark: '▲' }]; // 同机双人
   const HOLD_MS = 700, TICK = 100;
   const params = new URLSearchParams(location.search);
   let stopRound = () => {};
+  const store = M.createStore(() => window.localStorage);
+  let match = null, roundNo = 0, current = null, people = SEAT; // 当前整局、轮次、本轮裁判、席位称呼
 
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const inks = ps => ps.map(p => `<path class="ink${p.shape === 'line' || p.shape === 'arc' ? '' : ' fill'}" d="${S.pathOf(p)}"/>`).join('');
   // 只描述看得见的图元，不提词语
   const describe = ps => ps.length ? ps.length + ' 件图元：' + ps.map(p => S.SHAPES[p.shape].name).join('、') : '还没有落笔';
-  const picture = (ps, seat, cls) => `<svg class="${cls || ''} c${seat}" viewBox="-.15 -.15 6.3 6.3" role="img" aria-label="${SEAT[seat].name}的画，${describe(ps)}">${inks(ps)}</svg>`;
+  const picture = (ps, seat, cls) => `<svg class="${cls || ''} c${seat}" viewBox="-.15 -.15 6.3 6.3" role="img" aria-label="${people[seat].name}的画，${describe(ps)}">${inks(ps)}</svg>`;
   const setHTML = (el, html) => { if (el._html !== html) { el._html = html; el.innerHTML = html; } };
   const signed = n => n > 0 ? '+' + n : n < 0 ? '−' + -n : '0';
   const secs = ms => (Math.floor(ms / 100) / 10).toFixed(1);
   const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
   const say = t => { live.textContent = t; };
 
-  function page(html) { stopRound(); stopRound = () => {}; app.innerHTML = html; app.firstElementChild.scrollTop = 0; }
+  function page(html) { stopRound(); stopRound = () => {}; app.innerHTML = html; app.firstElementChild.scrollTop = 0; const h = app.querySelector('h2[tabindex]'); if (h) h.focus({ preventScroll: true }); }
+  /* 换页后片刻内忽略点击：时间到时手指可能还在点工具，免得误触翻页。 */
+  function guarded(f) { const at = performance.now(); return () => { if (performance.now() - at > 500) f(); }; }
+  /* 页面上有私密内容时，一离开前台就换成交接页。 */
+  function onHidden(f) { const h = () => { if (document.hidden) f(); }; document.addEventListener('visibilitychange', h); stopRound = () => document.removeEventListener('visibilitychange', h); }
+  const storeNote = () => store.ok ? '' : '<p class="note">浏览器没有开放存储，刷新或关闭页面后，本局无法续玩。</p>';
 
   function home() {
     const demo = [['rect', 2.6, 4.2, 4, 0], ['tri', 2.6, 1.8, 4, 0], ['circle', 5, 1, 1, 0]].map(([shape, x, y, size, rot]) => ({ shape, x, y, size, rot }));
-    page(`<section class="page"><h1>抢画快猜</h1>
-      <svg class="hero c0" viewBox="0 0 6 6" aria-hidden="true">${inks(demo)}</svg>
-      <ol class="rules"><li>领一个词，45 秒内用图元拼出来。甲和乙同时在画。</li><li>随时点开他们的画来猜。每幅先猜中得 2 分，后猜中得 1 分，没发出的分由画者扣。</li><li>甲急，有六成像就猜；乙稳，要七成半。最后 6 秒两人都会猜最像的。</li><li>最先收笔且画被猜中，加 1 分；独自错得最多，反扣 1 分。</li></ol>
-      <div class="foot"><p class="note">目前每次玩一轮。甲乙只看得见画上的图元，和你一样要靠猜。</p><button class="main" id="go">开始</button></div></section>`);
-    document.getElementById('go').onclick = () => {
+    const old = store.load(), ended = old && M.standings(old).done;
+    const oldName = old && `${old.mode === 'duo' ? '双人' : '单人'}局第 ${old.rounds.length} 轮`;
+    page(`<section class="page"><div class="title"><h1>抢画快猜</h1><svg class="hero c0" viewBox="0 0 6 6" aria-hidden="true">${inks(demo)}</svg></div>
+      <p>领一个词，用图元拼出来，同时猜别人在画什么。一局五轮。</p>
+      <div class="foot start">${old ? `<button class="main" id="resume-match">${ended ? '看上一局的总榜' : `继续${oldName}`}</button>` : ''}
+        <div class="seg" role="radiogroup" aria-label="每轮限时"><label><input type="radio" name="pace" value="1"${old && old.pace === 2 ? '' : ' checked'}><span>标准 45 秒</span></label><label><input type="radio" name="pace" value="2"${old && old.pace === 2 ? ' checked' : ''}><span>慢速 90 秒</span></label></div>
+        <button class="${old ? '' : 'main'}" id="go">一个人，对甲和乙</button><button id="go-duo">两个人，轮流用这台手机</button>${storeNote()}</div>
+      <h2>对甲和乙</h2>
+      <ol class="rules"><li>三人同时画。随时点开他们的画来猜，每幅先猜中得 2 分，后猜中得 1 分，没发出的分由画者扣。</li><li>甲急，有六成像就猜；乙稳，要七成半。时间快到时，两人都会猜最像的。</li><li>最先收笔且画被猜中，加 1 分；独自错得最多，反扣 1 分。</li><li>慢速局里，甲和乙也慢一半。</li></ol>
+      <h2>两个人</h2><p>各自私下画一幅，再看对方作画的回放来猜。猜中一次，两人各得 1 分，不比快慢。</p></section>`);
+    const go = (mode, b) => {
+      if (old && !ended && !b.dataset.armed) { b.dataset.armed = 1; b.textContent = `再点一次，放弃${oldName}`; say(b.textContent); return; }
       const s = params.get('seed'), g = params.get('group');
-      deal(s !== null && /^\d+$/.test(s) ? +s : newSeed(), g !== null && W.GROUPS[g] ? +g : undefined);
+      begin({ mode, pace: +app.querySelector('[name=pace]:checked').value, seed: s !== null && /^\d+$/.test(s) ? +s >>> 0 : newSeed(), first: g !== null && W.GROUPS[g] ? +g : undefined, avoid: old ? old.groups : [] });
     };
+    document.getElementById('go').onclick = e => go('solo', e.currentTarget);
+    document.getElementById('go-duo').onclick = e => go('duo', e.currentTarget);
+    if (old) document.getElementById('resume-match').onclick = () => { match = old; if (ended) final(); else enter(old.rounds.length - 1, true); };
   }
 
-  function deal(seed, group, round = 0) {
-    const game = G.createGame({ seed, group, round }), v = game.view(0);
-    page(`<section class="page"><h2>这一轮：${esc(v.groupName)}</h2><p>你要画的是 <b class="c0">${v.target + 1} ${esc(v.words[v.target])}</b>，别人不知道。</p>
-      <ol class="words">${v.words.map((w, i) => `<li class="word${i === v.target ? ' mine' : ''}"><b>${i + 1}</b>${esc(w)}${i === v.target ? '<small>你画</small>' : ''}</li>`).join('')}</ol>
-      <p class="note">甲和乙各领了另外两个词。点开画后倒数 3 秒，然后走 45 秒。</p>
+  function begin(o) { match = M.create(o); enter(0); }
+  const keep = () => { match.rounds[roundNo] = current.save(); store.save(match); };
+  function enter(k, resumed) {
+    people = match.mode === 'duo' ? PLAYERS : SEAT;
+    roundNo = k; current = M.open(match, k); keep();
+    if (match.mode === 'duo') return duoNext();
+    if (current.phase === 'preview') deal(current);
+    else if (current.phase === 'reveal') result(current);
+    else play(current, { save: keep, end: () => result(current), paused: resumed });
+  }
+  const roundName = () => `第 ${roundNo + 1} 轮，共 ${M.ROUNDS} 轮`;
+  const wordList = (v, target) => `<ol class="words">${v.words.map((w, i) => `<li class="word${i === target ? ' mine' : ''}"><b>${i + 1}</b>${esc(w)}${i === target ? '<small>你画</small>' : ''}</li>`).join('')}</ol>`;
+
+  function deal(game) {
+    const v = game.view(0);
+    page(`<section class="page"><p class="note">${roundName()}</p><h2>这一轮：${esc(v.groupName)}</h2><p>你要画的是 <b class="c0">${v.target + 1} ${esc(v.words[v.target])}</b>，别人不知道。</p>${wordList(v, v.target)}
+      <p class="note">甲和乙各领了另外两个词。点开画后倒数 ${v.countdown / 1000} 秒，然后走 ${v.limit / 1000} 秒。</p>
+      <div class="foot">${storeNote()}<button class="main" id="draw">开画</button></div></section>`);
+    document.getElementById('draw').onclick = () => { if (game.act(0, { type: 'start' }).ok) { keep(); play(game, { save: keep, end: () => result(game) }); } };
+  }
+
+  /* ---- 同机双人 ---- */
+  let holder = null; // 确认接手的人；为空时必须先过交接页
+  function duoNext() {
+    const t = current.turn();
+    if (t.stage === 'reveal') { holder = null; return duoResult(); }
+    if (holder !== t.seat) return pass(t);
+    if (t.stage === 'guess') return duoGuess(t.seat);
+    const g = current.recorder(t.seat);
+    if (g.phase === 'preview') duoDeal(g, t.seat);
+    else play(g, { save: keep, seat: t.seat, end: duoNext, hide: relock });
+  }
+  function relock() { holder = null; duoNext(); }
+  function pass(t) {
+    holder = null;
+    const p = PLAYERS[t.seat], other = PLAYERS[1 - t.seat], fresh = t.stage === 'draw' && current.recorder(t.seat).phase === 'preview';
+    page(`<section class="page pass"><p class="note">${roundName()}</p><h2 tabindex="-1">请交给<strong class="c${t.seat}">${p.mark} ${p.name}</strong></h2>
+      <p>${t.stage === 'guess' ? `接手后看${other.name}作画的回放，猜是什么。` : fresh ? `接手后会看到自己的词。${other.name}先别看。` : `接手后马上接着画，时间会继续走。${other.name}先别看。`}</p>
+      <div class="foot">${storeNote()}<button class="main" id="take">我是${p.name}，接手</button><button id="quit">退出，下次接着玩</button></div></section>`);
+    document.getElementById('take').onclick = guarded(() => { holder = t.seat; duoNext(); });
+    document.getElementById('quit').onclick = guarded(home);
+  }
+  function duoDeal(g, seat) {
+    const v = g.view(0);
+    page(`<section class="page" style="--me:var(--s${seat})"><p class="note">${roundName()}</p><h2>${PLAYERS[seat].name}，这一轮：${esc(v.groupName)}</h2><p>你要画的是 <b class="c${seat}">${v.target + 1} ${esc(v.words[v.target])}</b>，别说出来。</p>${wordList(v, v.target)}
+      <p class="note">点开画后倒数 ${v.countdown / 1000} 秒，然后走 ${v.limit / 1000} 秒。画的每一步都会录下来，给${PLAYERS[1 - seat].name}回放。</p>
       <div class="foot"><button class="main" id="draw">开画</button></div></section>`);
-    document.getElementById('draw').onclick = () => { if (game.act(0, { type: 'start' }).ok) play(game); };
+    onHidden(relock);
+    document.getElementById('draw').onclick = () => { if (g.act(0, { type: 'start' }).ok) { keep(); duoNext(); } };
+  }
+  function duoGuess(seat) {
+    const v = current.view(seat), who = 1 - seat, frames = v.frames, last = frames.length;
+    page(`<section class="page guess"><h2 tabindex="-1">${PLAYERS[seat].name}，猜猜${PLAYERS[who].name}画的</h2><div id="film"></div>
+      <div class="reel"><span id="step"></span><button id="replay"></button></div>
+      <div class="picks">${v.words.map((w, i) => `<button class="pick" data-word="${i}" aria-pressed="false" aria-disabled="${i === v.target}"><b>${i + 1}</b>${esc(w)}<small>${i === v.target ? '你画的' : ''}</small></button>`).join('')}</div>
+      <button class="main" id="submit" disabled>先选一个词</button></section>`);
+    const film = document.getElementById('film'), stepText = document.getElementById('step'), replay = document.getElementById('replay'), submit = document.getElementById('submit');
+    let at = 0, pick = null, timer = 0;
+    const show = () => {
+      setHTML(film, picture(at ? frames[at - 1] : [], who, 'big'));
+      stepText.textContent = last ? `第 ${at} 步，共 ${last} 步` : `${PLAYERS[who].name}没有落笔`;
+      replay.textContent = at < last ? '直接看成图' : '重看回放'; replay.disabled = !last;
+    };
+    const roll = () => { clearInterval(timer); at = 0; show(); timer = setInterval(() => { if (at < last) at++; if (at >= last) clearInterval(timer); show(); }, Math.max(150, Math.min(700, 15000 / (last || 1)))); };
+    replay.onclick = () => { if (at < last) { clearInterval(timer); at = last; show(); } else roll(); };
+    app.querySelectorAll('[data-word]').forEach(b => {
+      b.onclick = () => {
+        const w = +b.dataset.word; if (w === v.target) return;
+        pick = pick === w ? null : w;
+        app.querySelectorAll('[data-word]').forEach(x => x.setAttribute('aria-pressed', +x.dataset.word === pick));
+        submit.disabled = pick === null; submit.textContent = pick === null ? '先选一个词' : `确定猜 ${pick + 1} ${v.words[pick]}`;
+      };
+    });
+    submit.onclick = guarded(() => { if (pick !== null && current.guess(seat, pick).ok) { keep(); duoNext(); } });
+    onHidden(relock);
+    const off = stopRound; stopRound = () => { off(); clearInterval(timer); };
+    roll();
+  }
+  function duoResult(back) {
+    const v = current.view(0), word = w => `${w + 1} ${esc(v.words[w])}`;
+    page(`<section class="page"><p class="note">${roundName()}</p><h2 tabindex="-1">猜中 ${v.hits} 次，两人各得 ${v.hits} 分</h2>
+      <div class="results">${[0, 1].map(s => { const g = v.guesses[1 - s], ok = g === v.answers[s]; return `<article class="result c${s}">${picture(v.boards[s], s)}<div>${PLAYERS[s].mark} ${PLAYERS[s].name}画的是<strong>${word(v.answers[s])}</strong></div><b class="total">${ok ? '+1' : '0'}</b>
+        <ul class="ledger"><li><span>${PLAYERS[1 - s].name}${ok ? '猜中了' : `猜成 ${word(g)}`}</span></li></ul></article>`; }).join('')}</div>
+      ${footer(back)}</section>`);
+    wireFooter(back);
   }
 
-  function play(game) {
+  /* ---- 轮间与总榜 ---- */
+  function footer(back) {
+    const st = M.standings(match), upTo = st.rows.length;
+    return `<p class="sum">${upTo === 1 ? '目前合计' : `${upTo} 轮合计`}：${st.totals.map((t, i) => `<b class="c${i}">${people[i].mark} ${people[i].name} ${signed(t)}</b>`).join(' ')}</p>
+      <div class="foot"><button class="main" id="next">${back ? '返回总榜' : st.done ? '看总榜' : `开始第 ${roundNo + 2} 轮`}</button>${back ? '' : '<button id="quit">退出，下次接着玩</button>'}</div>`;
+  }
+  function wireFooter(back) {
+    document.getElementById('next').onclick = guarded(() => back || roundNo + 1 >= M.ROUNDS ? final() : enter(roundNo + 1));
+    if (!back) document.getElementById('quit').onclick = guarded(home);
+  }
+  function final() {
+    people = match.mode === 'duo' ? PLAYERS : SEAT;
+    const st = M.standings(match), duo = match.mode === 'duo', names = st.winners.map(i => people[i].name);
+    const title = duo ? `十次里猜中 ${st.totals[0]} 次` : names.length > 1 ? names.join('和') + '并列第一' : names[0] + '赢了';
+    page(`<section class="page"><h2 tabindex="-1">${title}</h2>
+      <div class="board-table n${people.length}"><div class="row head"><span></span>${people.map((p, i) => `<b class="c${i}">${p.mark} ${p.name}</b>`).join('')}</div>
+        ${st.rows.map(r => `<button class="row" data-round="${r.k}" aria-label="回看第 ${r.k + 1} 轮${esc(r.groupName)}，${r.scores.map((x, i) => people[i].name + ' ' + signed(x)).join('，')}"><span>${r.k + 1} ${esc(r.groupName)}</span>${r.scores.map(x => `<b>${signed(x)}</b>`).join('')}</button>`).join('')}
+        <div class="row sumrow"><span>合计</span>${st.totals.map(t => `<b>${signed(t)}</b>`).join('')}</div></div>
+      <p class="note">点任意一轮，回看${duo ? '两人的画和猜词' : '当时的画、得分来源和机器的依据'}。${duo ? '每次猜中，两人各得 1 分。' : ''}</p>
+      <div class="foot"><button class="main" id="again-new">换一批题再来</button><button id="again-same">同一批题重玩</button><button id="home">回首页</button></div></section>`);
+    app.querySelectorAll('[data-round]').forEach(b => { b.onclick = guarded(() => { roundNo = +b.dataset.round; current = M.open(match, roundNo); if (duo) duoResult(true); else result(current, true); }); });
+    const { mode, pace, seed, groups } = match;
+    document.getElementById('again-new').onclick = guarded(() => begin({ mode, pace, seed: newSeed(), avoid: groups }));
+    document.getElementById('again-same').onclick = guarded(() => { match = { ...match, rounds: [] }; enter(0); });
+    document.getElementById('home').onclick = guarded(home);
+  }
+
+  /* 作画台。o.save 存档，o.end 揭晓后去哪，o.paused 从存档接着玩时先停住；
+     双人录制另有 o.seat（谁在画）和 o.hide（离开前台时改走交接页）。 */
+  function play(game, o) {
+    const solo = o.seat === undefined;
     const icon = shape => {
       const p = S.clamp({ shape, x: 3, y: 3, size: 5, rot: shape === 'line' ? 135 : 0 });
       return `<svg viewBox="-.3 -.3 6.6 6.6" aria-hidden="true"><path class="ink" style="stroke-width:.55" d="${S.pathOf(p)}"/></svg>`;
     };
     const grid = Array.from({ length: 7 }, (_, i) => `M${i} 0V6M0 ${i}H6`).join('');
     const v0 = game.view(0);
-    page(`<section class="play">
-      <div class="top"><button id="quit" aria-label="退出本局">退出</button><div class="goal"><small>你画</small>${v0.target + 1} ${esc(v0.words[v0.target])}</div><div class="time" role="timer" aria-label="剩余秒数"></div><button class="finish" id="finish" aria-label="长按收笔" aria-describedby="hint"><i></i>长按收笔</button></div>
-      <div class="rivals">${[1, 2].map(s => `<button class="rival c${s}" data-seat="${s}"></button>`).join('')}</div>
+    page(`<section class="play" style="--me:var(--s${solo ? 0 : o.seat})">
+      <div class="top"><button id="quit" aria-label="退出，进度会留着">退出</button><div class="goal"><small>你画</small>${v0.target + 1} ${esc(v0.words[v0.target])}</div><div class="time" role="timer" aria-label="剩余秒数"></div><button class="finish" id="finish" aria-label="长按收笔" aria-describedby="hint"><i></i>长按收笔</button></div>
+      ${solo ? `<div class="rivals">${[1, 2].map(s => `<button class="rival c${s}" data-seat="${s}"></button>`).join('')}</div>` : ''}
       <p class="hint" id="hint"></p>
       <div class="boardbox"><svg class="board" id="board" viewBox="-.1 -.1 6.2 6.2" tabindex="0" role="application"><path class="grid" d="${grid}"/><rect class="cursor" width="1" height="1"/><g id="ink"></g><g id="mark"></g><text id="count" x="3" y="3.05" aria-hidden="true"></text></svg></div>
       <div class="tools" role="group" aria-label="图元">${S.SHAPE_IDS.map(s => `<button data-tool="${s}" aria-pressed="false">${icon(s)}${S.SHAPES[s].name}</button>`).join('')}<button data-do="undo">撤销</button></div>
       <div class="tools" role="group" aria-label="修改选中的图元"><button data-tool="move" aria-pressed="false">移动</button><button data-do="rotate">旋转</button><button data-do="smaller">缩小</button><button data-do="bigger">放大</button><button data-do="remove">删除</button><button data-do="cancel">取消</button></div>
       <div class="wait" id="wait" hidden><p>已收笔，不能再画或再猜。</p><button class="main" id="skip">直接看结果</button></div>
       </section><dialog id="sheet" aria-labelledby="sheet-title"></dialog>
-      <dialog id="pause" aria-labelledby="pause-title"><div class="pausebox"><h2 id="pause-title">已暂停</h2><p>你离开了页面，三个人的时间都停住了。</p><button class="main" id="resume">继续</button><button id="leave">退出本局</button></div></dialog>`);
+      <dialog id="pause" aria-labelledby="pause-title"><div class="pausebox"><h2 id="pause-title">已暂停</h2><p id="pause-text">你离开了页面，三个人的时间都停住了。</p><button class="main" id="resume">继续</button><button id="leave">退出，下次接着玩</button></div></dialog>`);
     const $ = s => app.querySelector(s);
     const board = $('#board'), ink = $('#ink'), mark = $('#mark'), hint = $('#hint'), sheet = $('#sheet'), finish = $('#finish');
     let tool = null, sel = null, drag = null, warn = '', warnTimer = 0, over = false, locked = false, drawn = -1, called = false;
     const pauseBox = $('#pause');
-    const clock = K.createClock(() => performance.now(), -G.COUNTDOWN);
-    const act = a => game.act(0, a, clock.read());
+    const clock = K.createClock(() => performance.now(), v0.now);
+    let savedAt = v0.now;
+    const act = a => { const r = game.act(0, a, clock.read()); if (r.ok) o.save(); return r; };
     const cursor = { x: 2, y: 2 };
 
     const me = v => v.boards[0].pieces;
@@ -245,18 +372,17 @@
       if (!document.hidden || over) return;
       holdStop(false); dropDrag(); sync();
       if (over) return;
-      clock.pause(); if (!pauseBox.open) pauseBox.showModal();
+      o.save();
+      if (o.hide) return o.hide();
+      halt();
     };
+    const halt = () => { clock.pause(); if (!pauseBox.open) pauseBox.showModal(); };
     pauseBox.addEventListener('close', () => { if (!over) { clock.resume(); if (document.hidden) onHide(); } });
     $('#resume').onclick = () => pauseBox.close();
-    $('#leave').onclick = home;
+    $('#leave').onclick = () => { o.save(); home(); };
     document.addEventListener('visibilitychange', onHide);
 
-    let quitArmed = 0;
-    $('#quit').onclick = () => {
-      if (Date.now() < quitArmed || !me(game.view(0)).length) return home();
-      quitArmed = Date.now() + 2200; complain('再点一次“退出”，放弃这幅画');
-    };
+    $('#quit').onclick = () => { sync(); if (!over) { o.save(); home(); } }; // 进度已存，退出不会丢画
 
     function end() {
       if (over) return;
@@ -271,10 +397,10 @@
       sync();
     }
     // 本人已锁定，后面没有可做的决定，直接把裁判推进到截止即可
-    $('#skip').onclick = () => { game.advanceTo(G.LIMIT); sync(); };
+    $('#skip').onclick = () => { game.advanceTo(v0.limit); sync(); };
 
     function showTime() {
-      const t = clock.read(), left = Math.ceil((G.LIMIT - Math.max(t, 0)) / 1000);
+      const t = clock.read(), left = Math.ceil((v0.limit - Math.max(t, 0)) / 1000);
       app.querySelectorAll('.time').forEach(e => { if (e.textContent !== String(left)) e.textContent = left; e.classList.toggle('late', left <= 10); });
       const n = t < 0 ? String(Math.ceil(-t / 1000)) : '';
       if ($('#count').textContent !== n) $('#count').textContent = n;
@@ -283,12 +409,14 @@
     function sync() {
       if (over) return;
       game.advanceTo(clock.read());
-      if (game.phase === 'reveal') { over = true; return result(game); }
+      if (game.phase === 'reveal') { over = true; o.save(); return o.end(); }
+      if (clock.read() - savedAt >= 1000) { savedAt = clock.read(); o.save(); } // 刷新后时间不倒退
       if (game.seq !== drawn) render();
       showTime();
     }
     const timer = setInterval(sync, TICK);
     stopRound = () => { over = true; clearInterval(timer); clearTimeout(holdTimer); clearTimeout(warnTimer); document.removeEventListener('visibilitychange', onHide); };
+    if (o.paused) { $('#pause-title').textContent = `接着玩第 ${roundNo + 1} 轮`; $('#pause-text').textContent = '画和时间都停在上次离开的时候。'; halt(); }
     render(); sync(); onHide();
   }
 
@@ -312,7 +440,7 @@
       const { top, next, sure, pieces } = g.why, need = `要够 ${pct(st.min)}，还要领先 ${Math.round(st.lead * 100)} 个百分点`;
       return `<article class="because">${head}猜 ${word(g.word)}，${g.word === answer ? '猜中' : '猜错'}</h3>
         <div class="seen">${picture(pieces, seat)}<div><p>${secs(g.t)} 秒看到 ${pieces.length} 件图元</p><p><b>${esc(v.words[top.word])} ${pct(top.score)}</b>${next ? `，其次${esc(v.words[next.word])} ${pct(next.score)}` : ''}</p><p>图元像 ${pct(top.shape)}，位置关系像 ${pct(top.rel)}</p></div></div>
-        <p class="note">${sure ? `${SEAT[s].name}${need}，这时已经够了。` : `没到${SEAT[s].name}的门槛（${need}），但已是最后 6 秒，就猜最像的。`}</p></article>`;
+        <p class="note">${sure ? `${SEAT[s].name}${need}，这时已经够了。` : `没到${SEAT[s].name}的门槛（${need}），但已是最后 ${v.limit / 45000 * 6} 秒，就猜最像的。`}</p></article>`;
     }).join('');
     const end = ps.length ? A.rank(v.groupName, ps) : null, own = end && end.find(r => r.word === answer);
     const verdict = !end ? '' : end[0].word === answer ? `画到最后，它最像${esc(v.words[answer])}，${pct(own.score)}。` : `画到最后，它像${esc(v.words[end[0].word])} ${pct(end[0].score)}，像${esc(v.words[answer])} ${pct(own.score)}。`;
@@ -324,19 +452,15 @@
     box.onclick = e => { if (e.target === box) box.close(); };
     box.showModal(); box.scrollTop = 0;
   }
-  function result(game) {
+  function result(game, back) {
     const v = game.view(0), total = s => v.score.seats[s].total;
-    page(`<section class="page"><h2 tabindex="-1">${v.timeUp ? '时间到' : '都收笔了'}，你这轮 ${signed(total(0))} 分</h2>
+    page(`<section class="page"><p class="note">${roundName()}</p><h2 tabindex="-1">${v.timeUp ? '时间到' : '都收笔了'}，你这轮 ${signed(total(0))} 分</h2>
       <div class="results">${[0, 1, 2].map(s => `<article class="result c${s}">${picture(v.boards[s].pieces, s)}<div>${SEAT[s].mark} ${SEAT[s].name}画的是<strong>${v.answers[s] + 1} ${esc(v.words[v.answers[s]])}</strong></div><b class="total" aria-label="合计 ${signed(total(s))} 分">${signed(total(s))}</b>
         <ul class="ledger">${v.score.seats[s].items.map(i => `<li><span>${reason(i, s, v)}</span><b>${signed(i.delta)}</b></li>`).join('')}</ul><button class="why" data-why="${s}">机器怎么看${s ? SEAT[s].name : '你'}的画</button></article>`).join('')}</div>
       <p class="note">同一时刻的动作，本轮按${v.order.map(s => SEAT[s].name).join('、')}的顺序裁决。</p>
-      <div class="foot"><button class="main" id="next">换一组词</button><button id="again">同一题再画一次</button></div></section><dialog id="why" aria-labelledby="why-title"></dialog>`);
-    app.querySelector('h2').focus({ preventScroll: true });
-    const shownAt = performance.now(); // 截止时手指可能还在点工具，先忽略片刻，免得误触翻页
-    const guard = f => () => { if (performance.now() - shownAt > 500) f(); };
-    app.querySelectorAll('[data-why]').forEach(b => { b.onclick = guard(() => explain(v, +b.dataset.why)); });
-    document.getElementById('next').onclick = guard(() => deal(newSeed(), (game.groupIndex + 1) % W.GROUPS.length, game.round + 1));
-    document.getElementById('again').onclick = guard(() => deal(game.seed, game.groupIndex, game.round));
+      ${footer(back)}</section><dialog id="why" aria-labelledby="why-title"></dialog>`);
+    app.querySelectorAll('[data-why]').forEach(b => { b.onclick = guarded(() => explain(v, +b.dataset.why)); });
+    wireFooter(back);
   }
 
   home();

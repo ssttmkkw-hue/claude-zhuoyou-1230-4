@@ -26,11 +26,12 @@ svg{display:block}
 .page h2{font-size:24px;line-height:1.25}
 .note{color:var(--soft);font-size:14px}
 .rules{padding-left:1.4em}.rules li{margin:6px 0}
-.hero{width:min(62vw,36vh,250px);align-self:center;background:var(--paper);border-radius:8px}
+.title{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.hero{width:96px;flex:none;background:var(--paper);border-radius:8px}
 .words{display:grid;grid-template-columns:1fr 1fr;gap:8px;list-style:none}
 .word{display:flex;align-items:center;gap:8px;min-height:48px;padding:0 12px;border-radius:10px;background:var(--paper);font-size:18px}
 .word b{font-size:20px;min-width:1em}
-.word.mine{background:var(--s0);color:#fff;font-weight:700}
+.word.mine{background:var(--me,var(--s0));color:#fff;font-weight:700}
 .word.mine small{margin-left:auto}
 .results{display:grid;gap:10px}
 .result{display:grid;grid-template-columns:84px 1fr auto;gap:12px;align-items:center;background:var(--paper);border-radius:10px;padding:6px}
@@ -41,6 +42,35 @@ svg{display:block}
 .ledger li{display:flex;justify-content:space-between;gap:12px;padding:2px 0}
 .ledger b{font-variant-numeric:tabular-nums}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+
+/* 首页选项 */
+.page .start{margin-top:0}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg label{position:relative;display:block}
+.seg input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.seg span{display:grid;place-items:center;min-height:44px;border:2px solid var(--rule);border-radius:10px}
+.seg input:checked+span{border-color:var(--ink);background:var(--ink);color:#fff;font-weight:700}
+.seg input:focus-visible+span{outline:3px solid var(--s0);outline-offset:2px}
+
+/* 轮间合计与总榜 */
+.sum b{white-space:nowrap;margin-right:8px}
+.board-table{display:grid;gap:6px}
+.row{display:grid;grid-template-columns:1fr repeat(3,52px);align-items:center;gap:4px;width:100%;min-height:44px;padding:0 10px;text-align:left}
+.n2 .row{grid-template-columns:1fr repeat(2,80px)}
+.row>b{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+div.row{border:2px solid transparent}
+.head{min-height:28px}
+.sumrow{font-size:20px}
+.sumrow>b{font-size:24px}
+
+/* 双人：交接与回放 */
+.pass h2{margin-top:auto;font-weight:400}
+.pass h2 strong{display:block;font-size:40px;line-height:1.3}
+.pass h2:focus,.page h2:focus{outline:none}
+.guess{gap:8px}
+#film{display:grid}
+.guess .big{width:min(100%,calc(100dvh - 384px),360px)}
+.reel{display:flex;align-items:center;justify-content:space-between;font-variant-numeric:tabular-nums}
 
 /* 机器猜词依据 */
 .why{grid-column:1/-1}
@@ -53,7 +83,7 @@ svg{display:block}
 /* 作画台 */
 .play{height:100%;display:flex;flex-direction:column;gap:4px}
 .top{display:flex;align-items:center;gap:6px;min-height:44px}
-.goal{flex:1;font-size:21px;font-weight:800;color:var(--s0);white-space:nowrap}
+.goal{flex:1;font-size:21px;font-weight:800;color:var(--me);white-space:nowrap}
 .goal small{font-size:14px;font-weight:400;color:var(--soft);margin-right:6px}
 .time{font-size:26px;font-weight:800;line-height:1;min-width:1.3em;text-align:center;font-variant-numeric:tabular-nums}
 .time.late{background:#a01818;color:#fff;border-radius:6px;padding:4px 0}
@@ -68,7 +98,7 @@ svg{display:block}
 .hint{min-height:22px;font-size:14px;text-align:center;color:var(--ink)}
 .hint.bad{font-weight:700;color:#a01818}
 .boardbox{flex:1;min-height:0;container-type:size;display:grid;place-items:end center}
-.board{width:min(100cqw,100cqh);aspect-ratio:1;background:var(--paper);border-radius:6px;touch-action:none;cursor:crosshair;color:var(--s0)}
+.board{width:min(100cqw,100cqh);aspect-ratio:1;background:var(--paper);border-radius:6px;touch-action:none;cursor:crosshair;color:var(--me)}
 .board:focus:not(:focus-visible){outline:none}
 .grid{stroke:var(--rule);stroke-width:.025;fill:none}
 .sel{fill:none;stroke:var(--ink);stroke-width:.05;stroke-dasharray:.16 .12}
