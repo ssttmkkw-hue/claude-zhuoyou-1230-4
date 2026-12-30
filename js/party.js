@@ -53,7 +53,7 @@
     /* 桌上所有人都能看的内容。揭晓前没有答案。 */
     function view() {
       const v = rec.view(0), open = v.phase === 'reveal', { by, turn } = credits();
-      return JSON.parse(JSON.stringify({ party: true, phase: v.phase, now: v.now, limit, countdown: v.countdown, round, drawer, drawers, turn, kit: v.kit, cap: v.cap, people, groupName: v.groupName, words: v.words, pieces: tag(v.boards[0].pieces, by), timeUp: v.timeUp, guesses: guesses.map(g => ({ ...g, pieces: tag(g.pieces, by) })), answer: open ? answer : null, scores: open ? scores() : null }));
+      return JSON.parse(JSON.stringify({ party: true, phase: v.phase, now: v.now, limit, countdown: v.countdown, round, drawer, drawers, turn, kit: v.kit, cap: v.cap, still: v.still, people, groupName: v.groupName, words: v.words, pieces: tag(v.boards[0].pieces, by), timeUp: v.timeUp, guesses: guesses.map(g => ({ ...g, pieces: tag(g.pieces, by) })), answer: open ? answer : null, scores: open ? scores() : null }));
     }
     /* 存档：作画动作，加上每次抢答排在第几个动作之后。因抢答而结束时的收笔由重放得出，不存。 */
     function save() {

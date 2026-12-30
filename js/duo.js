@@ -6,11 +6,11 @@
   const G = root.QH && root.QH.game || require('./game.js');
 
   function createDuo(opts) {
-    const { seed, group, round = 0, pace = 1, cap, kit, words, title } = opts, order = round % 2 ? [1, 0] : [0, 1];
+    const { seed, group, round = 0, pace = 1, cap, kit, still, words, title } = opts, order = round % 2 ? [1, 0] : [0, 1];
     const targets = opts.targets || G.shuffled([0, 1, 2, 3, 4, 5], G.rng(seed)).slice(0, 2);
-    const optsOf = seat => ({ seed, group, round, pace, cap, kit, words, title, alone: true, targets: [targets[seat]] });
+    const optsOf = seat => ({ seed, group, round, pace, cap, kit, still, words, title, alone: true, targets: [targets[seat]] });
     const draws = [0, 1].map(seat => opts.saved ? G.restore(optsOf(seat), opts.saved.draws[seat]) : G.createGame(optsOf(seat)));
-    const guesses = [null, null], steps = [null, null]; // steps 为猜的时候回放看到第几步；早先的存档没有
+    const guesses = [null, null], steps = [null, null]; // steps 为回放看到过第几步，边看边记，刷新或重看都不会变回去；早先的存档没有
     const no = reason => ({ ok: false, reason });
 
     function turn() {
@@ -25,15 +25,21 @@
       if (!Number.isInteger(word) || word < 0 || word > 5) return no('没有这个编号');
       if (word === targets[seat]) return no('这是你自己的编号');
       if (step !== null && !(Number.isInteger(step) && step >= 0 && step <= length(seat))) return no('没有这一步');
-      guesses[seat] = word; steps[seat] = step; return { ok: true };
+      guesses[seat] = word; steps[seat] = step === null ? steps[seat] : Math.max(step, steps[seat] || 0); return { ok: true };
+    }
+    /* 记下回放看到了第几步。有新进展才返回真。 */
+    function seen(seat, step) {
+      const t = turn(); if (t.stage !== 'guess' || t.seat !== seat || !Number.isInteger(step) || step <= (steps[seat] || 0) || step > length(seat)) return false;
+      steps[seat] = step; return true;
     }
     /* 某一席能看到的内容。没轮到时只有公开信息；轮到猜时才给对方的回放。 */
     function view(seat) {
       const t = turn(), open = t.stage === 'reveal', base = draws[0].view(0), mine = open || t.seat === seat;
       return {
-        ...t, round, pace, cap: base.cap, kit: base.kit, groupName: base.groupName, words: base.words,
+        ...t, round, pace, cap: base.cap, kit: base.kit, still: base.still, groupName: base.groupName, words: base.words,
         target: mine && seat !== undefined && !open ? targets[seat] : null,
         frames: t.stage === 'guess' && mine ? draws[1 - seat].frames(0) : null,
+        peeked: t.stage === 'guess' && mine ? steps[seat] || 0 : null,
         answers: open ? targets.slice() : null, guesses: open ? guesses.slice() : null,
         saw: open ? steps.map((step, i) => ({ step, of: length(i), early: step !== null && step < length(i) && guesses[i] === targets[1 - i] })) : null, // early 为没看完回放就猜中
         boards: open ? draws.map(d => d.view(0).boards[0].pieces) : null,
@@ -42,10 +48,10 @@
     }
     if (draws.includes(null)) return null;
     for (const seat of opts.saved ? [order[1], order[0]] : []) {
-      const w = opts.saved.guesses[seat]; if (w !== null && !guess(seat, w, opts.saved.steps ? opts.saved.steps[seat] : null).ok) return null;
+      const w = opts.saved.guesses[seat], step = opts.saved.steps ? opts.saved.steps[seat] : null; if (w === null) seen(seat, step); else if (!guess(seat, w, step).ok) return null;
     }
     return {
-      turn, guess, view, round, get phase() { return turn().stage; },
+      turn, guess, seen, view, round, get phase() { return turn().stage; },
       recorder: seat => { const t = turn(); return t.stage === 'draw' && t.seat === seat ? draws[seat] : null; },
       film: seat => turn().stage === 'reveal' ? draws[seat].film(0) : null,
       save: () => ({ draws: draws.map(d => d.save()), guesses: guesses.slice(), steps: steps.slice() })

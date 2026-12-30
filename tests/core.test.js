@@ -64,7 +64,7 @@ test('揭晓前视图不含他人词号与暗猜，揭晓后才公开', () => {
   const g = started(); const o = g.view(1).target;
   g.act(1, { type: 'guess', to: 2, word: [0, 1, 2, 3, 4, 5].find(i => i !== o) });
   const v = g.view(0);
-  assert.deepEqual(Object.keys(v).sort(), ['answers', 'boards', 'bonus', 'canUndo', 'cap', 'countdown', 'groupName', 'guesses', 'head', 'kit', 'lag', 'limit', 'locked', 'looks', 'now', 'order', 'phase', 'reasons', 'round', 'score', 'seat', 'seq', 'styles', 'target', 'taught', 'timeUp', 'words']);
+  assert.deepEqual(Object.keys(v).sort(), ['answers', 'boards', 'bonus', 'canUndo', 'cap', 'countdown', 'groupName', 'guesses', 'head', 'kit', 'lag', 'limit', 'locked', 'looks', 'now', 'order', 'phase', 'reasons', 'round', 'score', 'seat', 'seq', 'still', 'styles', 'target', 'taught', 'timeUp', 'words']);
   assert.equal(v.answers, null); assert.equal(v.score, null); assert.equal(v.reasons, null); assert.deepEqual(v.guesses, {});
   for (const b of v.boards) assert.deepEqual(Object.keys(b).sort(), ['guessed', 'locked', 'pieces']); assert.deepEqual(v.boards.map(b => b.guessed), [[], [2], []], '猜过谁公开，猜了什么不公开');
   g.advanceTo(G.LIMIT); assert.equal(new Set(g.view(0).answers).size, 3);
@@ -724,4 +724,58 @@ test('画谜：准备发的画，坏的和重复的丢开，最多五幅', () =>
   const x = (g, w, m) => ({ g: W.GROUPS[g].id, w: W.GROUPS[g].words[w].name, p: M.packPics([piece19(g, w).pieces]), m }), ok = [x(0, 0, 1), x(0, 1), x(1, 0), x(1, 1), x(2, 0), x(2, 1)];
   assert.deepEqual(Q.tidy([null, 3, { g: 'yard' }, { ...ok[0], p: '0' }, { ...ok[0], w: '没有' }, ok[0], { ...ok[0], m: 0 }, ok[1]]), [ok[0], { ...ok[1], m: 0 }]); assert.equal(Q.tidy(ok).length, Q.MAX); assert.deepEqual(Q.tidy('x'), []);
   const o = Q.open(ok[3]); assert.deepEqual([o.group, o.word, M.packPics([o.pieces])], [1, 1, ok[3].p]);
+});
+
+/* 第 19 轮 */
+const H19 = require('../js/spark.js'), D19 = require('../js/duo.js');
+test('复制和对齐：复制点和控制点分得开；复制品在画板内、不压在一模一样的上面；拖近了贴齐，远了不动', () => {
+  for (const shape of S.SHAPE_IDS) for (const size of [1, 2, 3.5, 5]) for (let rot = 0; rot < 360; rot += 45) for (const x of [0, 1.5, 3, 6]) for (const y of [0, 3, 6]) {
+    const p = S.clamp({ id: 1, shape, x, y, size, rot: shape === 'circle' ? 0 : rot }), g = S.grip(p), c = S.copyAt(p), all = [p];
+    assert.ok(Math.hypot(g.x - c.x, g.y - c.y) >= 1, `两点太近 ${JSON.stringify(p)}`); assert.ok([c.x, c.y].every(v => v >= .25 && v <= 5.75));
+    for (let i = 0; i < 2; i++) { const q = S.clamp({ ...p, id: i + 2, ...S.beside(p, all) }), b = S.bbox(q); assert.ok(b.x0 > -1e-3 && b.y0 > -1e-3 && b.x1 < 6.001 && b.y1 < 6.001); assert.ok(size === 5 || !all.some(o => o.x === q.x && o.y === q.y), '压住了 ' + JSON.stringify([p, q])); all.push(q); }
+  }
+  const wall = S.clamp({ id: 1, shape: 'rect', x: 2, y: 4.5, size: 3, rot: 0 }), roof = { id: 2, shape: 'tri', x: 2.15, y: 2.7, size: 2, rot: 0 }, a = S.align(roof, [wall]);
+  assert.equal(a.x, 2); assert.ok(Math.abs(S.bbox({ ...roof, ...a }).y1 - S.bbox(wall).y0) < 1e-3, '屋顶底边贴上墙顶'); assert.equal(a.guides.length, 2);
+  const far = S.align({ id: 2, shape: 'circle', x: 4.6, y: 1.1, size: 1, rot: 0 }, [wall]); assert.deepEqual(far, { x: 4.6, y: 1.1, guides: [] });
+});
+test('不许旋转：转、拖控制点转、放斜的都不收；改大小照常；只用圆的局只收圆', () => {
+  const g = G.createGame({ seed: 1, alone: true, still: true }); g.act(0, { type: 'start' }); g.advanceTo(0);
+  const { id } = g.act(0, { type: 'add', shape: 'line', x: 3, y: 3 }); for (const a of [{ type: 'rotate', id }, { type: 'adjust', id, size: 2, rot: 90 }, { type: 'add', shape: 'line', x: 3, y: 3, rot: 45 }]) assert.match(g.act(0, a).reason, /不许旋转/);
+  assert.ok(g.act(0, { type: 'adjust', id, size: 3, rot: 0 }).ok); assert.equal(g.view(0).still, true); assert.equal(S.kitName(['circle']), '圆');
+});
+test('极限两件、每轮一变：五轮正好五种限制，存档、挑战链接、聚会都带着；乱写的不收', () => {
+  const lean = M.create({ mode: 'duo', seed: 4, cap: 2 }); lean.rounds = [M.open(lean, 0).save()]; assert.ok(M.valid(wire(lean))); assert.equal(M.unpackDare(M.packDare(lean, [0, 1, 2, 1, 0])).cap, 2);
+  for (const seed of [1, 77, 4000000000]) {
+    const m = M.create({ mode: 'duo', seed, mix: true }), kinds = [0, 1, 2, 3, 4].map(k => { const v = M.open(m, k).view(0); return v.still ? '不转' : v.kit ? v.kit.length === 1 ? '圆' : '两种' : v.cap; });
+    assert.deepEqual(kinds.map(String).sort(), ['2', '3', '不转', '两种', '圆'].sort()); m.rounds = [M.open(m, 0).save()]; assert.ok(M.valid(wire(m)));
+    const d = M.unpackDare(M.packDare(m, [0, 1, 2, 1, 0])), n = M.accept(d); assert.equal(d.error, ''); assert.equal(n.mix, true); for (let k = 0; k < 5; k++) assert.deepEqual(M.optsOf(n, k), M.optsOf(m, k)); assert.equal(M.redo({ ...m, rival: [1, 1, 1, 1, 1] }).mix, true);
+    for (const bad of [{ kit: true }, { cap: 3 }, { mix: 1 }]) assert.equal(M.valid({ ...m, ...bad }), false);
+  }
+  const s = M.create({ mode: 'solo', seed: 1 }); s.rounds = [M.open(s, 0).save()]; assert.equal(M.valid({ ...s, mix: true }), false);
+  const p = M.create({ mode: 'party', seed: 5, mix: true, names: ['一', '二', '三'], laps: 2, bank: W.ODD.slice() }); assert.equal(M.open(p, 0).view().groupName, '神奇组合'); assert.ok([0, 1, 2, 3, 4].some(k => M.open(p, k).view().still)); p.rounds = [M.open(p, 0).save()]; assert.ok(M.valid(wire(p)));
+  assert.equal(M.parseBank(W.ODD.join(' ')).error, ''); assert.equal(new Set([...W.ODD, ...W.WILD]).size, W.ODD.length + W.WILD.length); assert.equal(M.packName(W.WILD.slice()), '脑洞词');
+});
+/* 打一轮双人：draws 为两席各自的画，right 为两席猜没猜中，step 为看到第几步。 */
+function duo19(round, draws, right, step, extra) {
+  const o = { seed: 9 + round, group: 0, round, ...extra }, d = D19.createDuo(o), own = [];
+  while (d.turn().stage === 'draw') { const { seat } = d.turn(), r = d.recorder(seat); own[seat] = r.view(0).target; r.act(0, { type: 'start' }); draws[seat].forEach((p, i) => r.act(0, { type: 'add', ...p }, 100 + i * 100)); r.act(0, { type: 'finish' }, 5000); }
+  while (d.turn().stage === 'guess') { const { seat } = d.turn(), n = draws[1 - seat].length; assert.ok(d.guess(seat, right[seat] ? own[1 - seat] : [0, 1, 2, 3, 4, 5].find(w => !own.includes(w)), Math.min(step, n)).ok); }
+  return { o, d, v: d.view(0) };
+}
+test('默契徽章：没过半是秒懂，两件以内是最简，机器看不懂而搭档猜中是灵魂画手；猜错没有；连中跨轮数', () => {
+  const dots = n => Array.from({ length: n }, (_, i) => ({ shape: 'arc', x: i % 2 ? .5 : 5.5, y: .5 + i, size: 1, rot: 90 }));
+  const a = duo19(0, [dots(4), dots(2)], [true, true], 2).v; assert.deepEqual(H19.badges(a, 1), ['quick', 'soul']); assert.deepEqual(H19.badges(a, 0), ['lean'], '两件看到第二步，已过半');
+  const b = duo19(1, [dots(4), dots(4)], [false, true], 3).v; assert.deepEqual(H19.badges(b, 0), []); assert.deepEqual(H19.badges(b, 1), ['soul']);
+  const c = duo19(0, [dots(2), dots(1)], [true, true], 9, { cap: 2 }).v; assert.deepEqual([H19.badges(c, 1), H19.badges(c, 0)], [[], ['lean']], '只许两件的局，一件才算最简');
+  const house = A.toPieces(W.GROUPS[0].words[a.answers[0]].protos[0]); assert.deepEqual(H19.badges(duo19(0, [house, dots(3)], [false, true], 9).v, 1), [], '画得像的不算灵魂画手');
+  assert.deepEqual(H19.chain([a, a]), { now: 4, best: 4 }); assert.deepEqual(H19.chain([a, b]), { now: 1, best: 2 }, '第二轮先由玩家一猜，猜错就断了'); assert.deepEqual(H19.tally([a, b]).map(x => [x.id, x.n]), [['quick', 1], ['lean', 1], ['soul', 2]]);
+});
+test('秒懂不能靠刷新：回放看到过第几步，存档带着，退回去猜也按看到过的算', () => {
+  const o = { seed: 3, group: 0 }, d = D19.createDuo(o); while (d.turn().stage === 'draw') { const r = d.recorder(d.turn().seat); r.act(0, { type: 'start' }); for (const x of [1, 2, 3, 5]) r.act(0, { type: 'add', shape: 'circle', x, y: 2 }, x * 100); r.act(0, { type: 'finish' }, 900); }
+  const { seat } = d.turn(); assert.equal(d.seen(1 - seat, 2), false); assert.equal(d.seen(seat, 9), false); assert.equal(d.seen(seat, 4), true); assert.equal(d.seen(seat, 2), false); assert.equal(d.view(1 - seat).peeked, null);
+  const e = D19.createDuo({ ...o, saved: wire(d.save()) }); assert.equal(e.view(seat).peeked, 4); e.guess(seat, [0, 1, 2, 3, 4, 5].find(w => w !== e.view(seat).target), 1); assert.equal(e.save().steps[seat], 4); assert.ok(D19.createDuo({ ...o, saved: wire(e.save()) }));
+});
+test('甲和乙的话：猜中、猜错、没猜、白纸各说各的，同一局面说的一样', () => {
+  const g = G.createGame({ seed: 7, group: 0 }); g.act(0, { type: 'start' }); g.advanceTo(G.LIMIT); const t = H19.talk(g.view(0)); assert.deepEqual(t.map(x => [x.seat, x.mood]), [[1, 'calm'], [2, 'calm']]); assert.deepEqual(t, H19.talk(g.view(0)));
+  const h = G.createGame({ seed: 7, group: 0 }); h.act(0, { type: 'start' }); h.advanceTo(0); for (const p of A.toPieces(W.GROUPS[0].words[h.view(0).target].protos[0])) h.act(0, { type: 'add', shape: p.shape, x: p.x, y: p.y, size: p.size, rot: p.rot }, 1000); h.advanceTo(G.LIMIT); assert.deepEqual(H19.talk(h.view(0)).map(x => x.mood), ['good', 'good']);
 });

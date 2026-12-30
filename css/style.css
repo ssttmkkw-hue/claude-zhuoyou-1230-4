@@ -58,6 +58,17 @@ svg{display:block}
 .pair svg{width:100%}.pair strong{display:block;font-size:20px;line-height:1.25}.pair strong,.pair .call,.pair button{color:var(--ink)}.pair .call{font-size:15px}
 .stakes{margin:0;padding-left:1.2em}
 
+/* 默契徽章；甲和乙的脸和话 */
+.sparks{display:flex;flex-wrap:wrap;gap:4px}.spark{background:var(--go);color:var(--ink);border-radius:6px;padding:1px 8px;font-size:15px;white-space:nowrap;animation:stamp .35s ease-out both}
+.combo{font-size:20px;font-weight:800;animation:stamp .35s ease-out both}
+@keyframes stamp{from{transform:scale(1.5);opacity:0}to{transform:none;opacity:1}}
+.honors{list-style:none;margin:0;padding:0;display:grid;gap:6px}.honors li{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline}.honors span{font-size:14px}
+.note.hot{color:var(--ink);font-weight:700}
+.talk{display:grid;gap:4px}.talk p{display:grid;grid-template-columns:44px 1fr;gap:10px;align-items:center}.talk span{color:var(--ink)}.talk b{margin-right:.3em}
+.face{width:44px}.face .ink{stroke-width:.3}.face.good{animation:nod .5s ease-in-out 2}
+@keyframes nod{50%{transform:translateY(-4px)}}
+details summary{min-height:44px;display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:700}details summary::before{content:"＋"}details[open] summary::before{content:"－"}
+
 /* 同词不同画 */
 .twins{display:grid;gap:8px}
 .twin{margin:0;display:grid;grid-template-columns:3.6em 1fr 1fr;gap:8px;align-items:center;background:var(--paper);border-radius:10px;padding:6px 8px}
@@ -240,7 +251,10 @@ div.row{border:2px solid transparent}
 #used{font-size:.36px;fill:var(--soft);text-anchor:end;pointer-events:none}
 #used.full{fill:#a01818;font-weight:800}
 .ghost{stroke-dasharray:.02 .26;opacity:.75}
-.grip{fill:var(--go);stroke:var(--ink);stroke-width:.06}
+.grip,.copy{fill:var(--go);stroke:var(--ink);stroke-width:.06}.copy{fill:var(--paper)}
+.glyph{fill:none;stroke:var(--ink);stroke-width:.07;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#ink path{transform-box:fill-box;transform-origin:center}
+.rail{fill:none;stroke:var(--s1);stroke-width:.05;stroke-dasharray:.02 .14;stroke-linecap:round;pointer-events:none}
 .shapes [data-tool]{touch-action:none}
 
 .tight{display:none}
@@ -322,4 +336,4 @@ dialog::backdrop{background:#17263aa6}
   .guess .big{width:min(100%,max(160px,100dvh - 330px))}
   .guess[data-riddle] .big{width:min(100%,max(140px,100dvh - 348px))}
 }
-@media (prefers-reduced-motion:reduce){.finish.hold i{transition-timing-function:steps(4)}}
+@media (prefers-reduced-motion:reduce){.spark,.combo,.face.good{animation:none!important}.finish.hold i{transition-timing-function:steps(4)}}

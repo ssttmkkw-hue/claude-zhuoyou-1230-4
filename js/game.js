@@ -7,7 +7,7 @@
   const W = root.QH && root.QH.words || require('./words.js');
   const C = root.QH && root.QH.score || require('./score.js');
   const AI = root.QH && root.QH.ai || require('./ai.js');
-  const LIMIT = 45000, COUNTDOWN = 3000, DRAW_EVERY = 4000, SCAN_EVERY = 3000, OWN = '自己出的词';
+  const LIMIT = 45000, COUNTDOWN = 3000, DRAW_EVERY = 4000, SCAN_EVERY = 3000, OWN = '自己出的词', STILL = '这一幅不许旋转';
 
   /* 难度。键是机器从第几秒起看图（存档和链接里的 head）。0 为挑战；24、33 是早先的让时难度，只为旧存档保留。
      lag 为反应慢几秒：看到的是那么久以前的画，最后 6 秒才看清当前的画；draw 为几秒落一笔；styles 为甲乙出手的门槛，越低越急、越容易看走眼。
@@ -35,7 +35,7 @@
      opts.alone 为真时只有一席，用来给同机双人录制一幅画。
      opts.taught 为玩家教过机器的画法，按词号排；它是公开的，随视图交给机器。
      opts.looks 为简笔画法（js/looks.js），也按词号排；早先的局没有，照旧重放。
-     opts.kit 为这一幅只许用的几种图元，机器也只挑用得上的画法来画；opts.cap 为每幅最多几件；opts.words 为玩家自己写的六个词，没有画法，所以只能用于没有机器的双人局。 */
+     opts.kit 为这一幅只许用的几种图元，机器也只挑用得上的画法来画；opts.cap 为每幅最多几件；opts.still 为真时不许旋转；opts.words 为玩家自己写的六个词，没有画法，所以只能用于没有机器的双人局。 */
   function createGame(opts) {
     const SEATS = opts.alone ? [0] : [0, 1, 2], pace = opts.pace || 1;
     const cap = opts.cap || S.MAX_PIECES, limit = LIMIT * pace, countdown = COUNTDOWN * pace, mood = opts.mood || MOODS[opts.head || 0] || {}, drawEvery = (mood.draw ? mood.draw * 1000 : DRAW_EVERY) * pace, lag = (mood.lag || 0) * 1000 * pace, scanEvery = SCAN_EVERY * pace, head = (opts.head || 0) * 1000 * pace;
@@ -107,6 +107,7 @@
         if (opts.kit && !opts.kit.includes(a.shape)) return no('这一幅只给' + S.kitName(opts.kit));
         if (next.length >= cap) return no('最多放 ' + cap + ' 件，请先删除一件');
         if (![a.x, a.y].every(v => v >= 0 && v <= S.GRID)) return no('要放在画板里');
+        if (opts.still && a.rot) return no(STILL);
         id = me.nextId;
         next.push(S.clamp({ id, shape: a.shape, x: a.x, y: a.y, size: a.size || 2, rot: a.rot || 0 }));
       } else {
@@ -117,6 +118,7 @@
           next[i] = S.clamp(Object.assign({}, cur, { x: a.x, y: a.y }));
           if (next[i].x === cur.x && next[i].y === cur.y) return no('已经在这里');
         } else if (a.type === 'rotate') {
+          if (opts.still) return no(STILL);
           if (cur.shape === 'circle') return no('圆转了也一样');
           next[i] = S.clamp(Object.assign({}, cur, { rot: (cur.rot + 45) % (cur.shape === 'line' ? 180 : 360) }));
         } else if (a.type === 'resize') {
@@ -127,6 +129,7 @@
         } else if (a.type === 'adjust') { // 拖控制点：大小和角度一次改好，只算一步
           if (!(a.size >= S.MIN_SIZE && a.size <= S.MAX_SIZE) || a.size % S.SIZE_STEP || !Number.isInteger(a.rot / 45) || a.rot < 0) return no('不认识的操作');
           const rot = cur.shape === 'circle' ? cur.rot : a.rot % (cur.shape === 'line' ? 180 : 360);
+          if (opts.still && rot !== cur.rot) return no(STILL);
           if (a.size === cur.size && rot === cur.rot) return no('大小和角度都没变');
           next[i] = S.clamp(Object.assign({}, cur, { size: a.size, rot }));
         } else return no('不认识的操作');
@@ -173,7 +176,7 @@
     function view(seat) {
       const open = phase === 'reveal';
       return JSON.parse(JSON.stringify({
-        phase, seq, seat, round, order, now, limit, countdown, head, lag, styles: machines.map(i => ({ seat: i, ...styleOf(i) })), cap, kit: opts.kit || null, taught: opts.taught || null, looks: opts.looks || null, groupName: group.name, words: group.words.map(w => w.name),
+        phase, seq, seat, round, order, now, limit, countdown, head, lag, styles: machines.map(i => ({ seat: i, ...styleOf(i) })), cap, kit: opts.kit || null, still: !!opts.still, taught: opts.taught || null, looks: opts.looks || null, groupName: group.name, words: group.words.map(w => w.name),
         target: seats[seat].target, guesses: seats[seat].guesses, locked: seats[seat].locked,
         canUndo: seats[seat].history.length > 0,
         boards: seats.map(s => ({ pieces: s.pieces, locked: s.locked, guessed: Object.keys(s.guesses).map(Number) })), // 猜过谁是公开的，猜了什么不公开
