@@ -583,7 +583,7 @@ try {
   });
   await step('首页收起：默认只留要紧的，写明选了什么；收着时缺词也有提示，收到词库自动展开', async () => {
     for (const [w, h] of [[320, 568], [390, 844]]) { await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await open('?'); assert.equal(await js(`document.querySelector('#extra').hidden`), true); await layout('收起', true); await shot(`${w}-103首页收起`); }
-    assert.match(await js(`document.querySelector('#picked').textContent`), /限时、猜词方式、限定图元/); await tap('[name=pace][value="2"]'); await tap('[name=trio][value="1"]'); await tap('#more'); assert.equal(await js(`document.querySelector('#picked').textContent`), '已选：慢速 90 秒、限定图元'); assert.equal(await js(`document.querySelector('#more').getAttribute('aria-expanded')`), 'false');
+    assert.match(await js(`document.querySelector('#picked').textContent`), /画什么词、限时、限定图元/); await tap('[name=pace][value="2"]'); await tap('[name=trio][value="1"]'); await tap('#more'); assert.equal(await js(`document.querySelector('#picked').textContent`), '已选：慢速 90 秒、限定图元'); assert.equal(await js(`document.querySelector('#more').getAttribute('aria-expanded')`), 'false');
     await tap('[name=mode][value=duo]'); await tap('[name=bank][value="1"]'); await tap('#more'); assert.match(await js(`document.querySelector('#names-note').textContent`), /自己出词：至少要/); assert.equal(await js(`document.querySelector('#go').disabled`), true); await layout('收起缺词', true); await tap('#more'); assert.equal(await js(`document.querySelector('#names-note').textContent`), ''); await tap('[name=mode][value=party]'); await layout('聚会展开', true); await tap('[name=bank][value=""]'); await tap('#more'); await layout('聚会收起', true); await shot('390-104聚会收起');
     await open('?m=1&head=0' + M.packBank(['一', '二', '三', '四', '五', '六']), false); assert.equal(await js(`document.querySelector('#extra').hidden`), false); assert.equal(await js(`document.querySelector('#words').value`), '一 二 三 四 五 六');
   });
@@ -885,12 +885,49 @@ try {
     await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 2, mobile: true }); const g = D.unpack(hash); await open('?k=1&head=0' + hash, true); assert.match(await text(), /朋友只添了几笔，请你猜/); await layout('收到几笔', true); await shot('320-295收到'); await tap('#touchgo'); assert.equal(await js('location.hash'), '');
     for (const x of g.list) { await layout('猜朋友的', true); await answer(x.word); assert.match(await text(), /朋友添的/); await sleep(520); await tap('#next'); } assert.match(await text(), /比当时的搭档|一样多/); await layout('猜完朋友的', true); await shot('320-296猜完'); await open('?k=2&head=0#o=1.zz', true); assert.match(await text(), /朋友添的画打不开：链接不完整/);
   });
+  await step('人手一台：首页开始键在首屏；开桌、扫码上桌、三台手机同一主题，递一圈猜，交接页不漏词，报数合成总分，再来一桌', async () => {
+    const noClip = `Object.defineProperty(navigator,'clipboard',{configurable:true,value:undefined});document.execCommand=()=>false`;
+    const T = need('../js/table.js'), size = (w, h) => cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: w < 1000 }), state = () => js(`JSON.parse(localStorage.getItem('quhua.table'))`);
+    for (const [w, h] of [[320, 568], [390, 844]]) { await size(w, h); await open('?'); for (const m of ['solo', 'duo']) { await tap(`[name=mode][value=${m}]`); await js(`document.querySelector('.page').scrollTop=0`); assert.ok(await js(`document.querySelector('#go').getBoundingClientRect().bottom<=innerHeight`), w + m + '：开始键应在首屏'); } }
+    /* 一台手机打完一整局。第一轮查版面和隐私。 */
+    const phone = async (code, seat, tag) => {
+      const { n, rounds } = T.about(code), themes = [];
+      for (let k = 0; k < rounds; k++) {
+        const { group, targets } = T.deal(code)[k], names = W.at(group).words.map(x => x.name), look = async (what, scroll) => { if (tag && !k) { await layout(tag + what, scroll); await shot(tag + '-30' + what); } };
+        assert.match(await text(), new RegExp(`这一轮：${W.at(group).name}`)); assert.equal(await js(`document.querySelector('.mine').innerText.includes('${names[targets[seat]]}')`), true); themes.push(group); await look('领词', true);
+        await sleep(520); await tap('#draw'); await skip(3100); await tap('[data-tool=rect]'); await tapCell(2.5, 4.5); await tap('[data-tool=tri]'); await tapCell(2.5, 1.5); await look('一起画');
+        if (tag && !k) { await setHidden(true); await setHidden(false); assert.equal(await js(`document.querySelector('#pause').open`), true); await open('?again', true); await tap('#table'); await sleep(520); await tap('#on'); assert.match(await js(`document.querySelector('#pause').innerText`), /接着画第 1 轮/); await tap('#resume'); assert.equal(await count(), 2, '刷新后画还在'); }
+        await hold('#finish', 850);
+        for (let j = 1; j < n; j++) {
+          const who = (seat + j) % n, sealed = await js(`document.querySelector('#app').innerHTML`); assert.match(await text(), new RegExp(`${who + 1} 号`)); assert.ok(!names.some(x => sealed.includes(x)) && !sealed.includes('<svg'), '递手机那页不该有词和画'); if (j === 1) await look('递手机');
+          await sleep(520); await tap('#take'); assert.equal(await js(`document.querySelectorAll('.mine,.pick[aria-disabled=true]').length`), 0, '不能透露画的人领了什么'); if (j === 1) { await look('猜', true); if (tag && !k) { await setHidden(true); await setHidden(false); assert.match(await text(), /顺时针递给/); await sleep(520); await tap('#take'); } }
+          await sleep(520); if (k === 0 && j === 2) await tap('#nope'); else { await tap(`[data-word="${k === 1 && j === 1 ? (targets[seat] + 1) % 6 : targets[seat]}"]`); await tap('#submit'); }
+        }
+        assert.match(await text(), new RegExp(`还给\\s*. ${seat + 1} 号`)); await sleep(520); await tap('#take'); assert.match(await text(), new RegExp(`你画的是\\s*${targets[seat] + 1} ${names[targets[seat]]}`)); await look('揭晓', true); await sleep(520); await tap('#next');
+      }
+      const num = (await js(`document.querySelector('#mynum').textContent`)).replace(' ', ''); assert.equal(num, T.seal(code, seat, T.hits(T.tidy(await state())))); return num;
+    };
+    let code = 0; const nums = [];
+    for (const seat of [1, 2, 0]) { // 三台手机轮着来，各自从空白开始；最后留在 1 号这台上收数
+      const tag = seat === 0 ? '320x568人手' : seat === 1 ? '390x844人手' : ''; await size(...seat === 0 ? [320, 568] : [390, 844]);
+      if (!code) { await open('?seed=5', false); await tap('#table'); await layout('人手说明', true); await tap('[name=count][value="3"]'); await sleep(520); await tap('#host'); code = +await js(`document.querySelector('.code').textContent`); assert.equal(code, T.make(3, false, 5)); assert.ok(await js(`document.querySelector('.qr path').getAttribute('d').length>500`)); await layout('开桌', true); await shot('390-300开桌'); await sleep(520); await js(noClip); await tap('#copy'); assert.match(await js(`document.querySelector('#link').value`), new RegExp(`#j=1\\.${code}$`)); }
+      if (seat === 0) { await open('?k=0', false); await tap('#table'); await sleep(520); await tap('#code'); await cdp('Input.insertText', { text: '12' }); await tap('#join'); assert.match(await js(`document.querySelector('#codebad').textContent`), /四位数/); await js(`document.querySelector('#code').select()`); await cdp('Input.insertText', { text: String(code) }); await tap('#join'); }
+      else { await open(`?k=${seat}&head=0` + T.pack(code), false); assert.match(await text(), new RegExp(`朋友喊你上桌[^]*${code}`)); await layout('喊你上桌', true); await tap('#deskgo'); }
+      assert.equal(await js(`document.querySelector('#sit').disabled`), true, '来的人要先选座位'); await tap(`[name=seat][value="${seat}"]`); await layout('坐下', true); await sleep(520); await tap('#sit'); assert.equal(await js('location.hash'), ''); nums[seat] = await phone(code, seat, tag);
+    }
+    await layout('报数', true); await shot('320-308报数'); const give = async x => { await js(`document.querySelector('#num').value=''`); await tap('#num'); await cdp('Input.insertText', { text: x }); await tap('#add'); };
+    await give('123456'); assert.match(await js(`document.querySelector('#numbad').textContent`), /对不上/); await give(nums[0]); assert.match(await js(`document.querySelector('#numbad').textContent`), /同一个座位/); await give(nums[2]); assert.match(await text(), /还差 2 号[^]*收到 3 号的数/); await open('?over', true); await tap('#table'); await sleep(520); await tap('#on'); assert.match(await text(), /还差 2 号/); await give(nums[1]);
+    const t = T.total(T.tidy(await state())); assert.equal(t.hits, 12); assert.match(await text(), /全桌一共猜中 12\/18 次/); assert.equal(await js(`document.querySelectorAll('.ranking li').length`), 3); await layout('总分', true); await shot('320-309总分');
+    await sleep(520); await tap('#again'); assert.match(await text(), new RegExp(`桌号 ${T.again(code)}，第 1 轮`)); assert.equal((await state()).seat, 0); assert.equal(await js(`localStorage.getItem('${M.KEY}')`), null);
+    await size(1280, 800); await open('?w=1&head=0' + T.pack(T.make(2, true, 9)), false); await tap('#deskgo'); await tap('[name=seat][value="0"]'); await sleep(520); await tap('#sit'); const last = await phone(T.make(2, true, 9), 0, '1280x800人手'); await give(T.seal(T.make(2, true, 9), 1, [5])); assert.match(await text(), /两个人猜中 9\/10/); assert.notEqual(last, ''); await layout('两人总分', true); await shot('1280-309两人总分');
+    await open('?bad&head=0#j=1.99', false); assert.match(await text(), /上桌的链接打不开/);
+  });
   await step('高屏手机：对手的画放大，画板不缩', async () => {
     for (const [w, h] of [[360, 780], [390, 844], [412, 915], [430, 932]]) { await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await open('?seed=7&group=0'); await tap('#go'); await draw(); await skip(6000); await layout('高屏' + w); const [a, b] = await js(`['.rival svg','#board'].map(s=>document.querySelector(s).getBoundingClientRect().width)`); assert.ok(a >= 145, w + '小画 ' + a); assert.ok(b >= w - 20, w + '画板 ' + b); await shot('高屏' + w); }
   });
   await step('整个网断了：打开过一次就能再打开，能玩完一轮；有网时拿的是最新的', async () => {
     await open('?seed=7&group=0'); await js(`navigator.serviceWorker.ready.then(()=>1)`); for (let i = 0; i < 100 && !await js(`!!navigator.serviceWorker.controller`); i++) await sleep(50);
-    const kept = await js(`caches.open('quhua-1').then(c=>c.keys()).then(k=>k.length)`); assert.equal(kept, 36);
+    const kept = await js(`caches.open('quhua-1').then(c=>c.keys()).then(k=>k.length)`); assert.equal(kept, 38);
     down = true; server.closeAllConnections(); try { await cdp('Network.clearBrowserCache'); await open('?seed=8&group=0', true); await tap('#go'); await draw(); await tap('[data-tool=tri]'); await tapCell(2.5, 2.5); await toResult(); assert.match(await text(), /甲画的是/); } finally { down = false; }
     await js(`caches.open('quhua-1').then(c=>c.put(new URL('css/style.css',location.href).href,new Response('旧的',{headers:{'content-type':'text/css'}})))`); await open('?seed=9&group=0', true); assert.ok(await js(`document.styleSheets[0].cssRules.length`) > 50, '不该拿存着的旧文件'); await sleep(200); assert.notEqual(await js(`caches.open('quhua-1').then(c=>c.match(new URL('css/style.css',location.href).href)).then(r=>r.text())`), '旧的');
   });

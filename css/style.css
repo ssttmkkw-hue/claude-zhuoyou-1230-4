@@ -406,10 +406,20 @@ dialog::backdrop{background:#17263aa6}
 .key .ink{stroke:#d9480f}.key .fill{fill:#d9480f2e}.look.on figcaption{font-weight:700}
 
 /* 只添一笔：底图用灰色，新添的一笔最醒目 */
-.tiles #stroke{grid-column:1/-1}
 .under .ink{stroke:#7c8a99}.under .fill{fill:#7c8a9914}.older{opacity:.5}
 .jury .wide{grid-column:1/-1}.jury .wide i{font-style:normal;font-weight:400}.jury .wide small{font-size:13px;color:var(--soft)}@media (min-height:760px){.jury .wide small{font-size:16px}}.jury .who{font-size:26px;text-align:center}.jury .c0 .who{color:var(--s0)}.jury .c1 .who{color:var(--s1)}
 .guess[data-stroke] .big{width:min(100%,max(150px,100dvh - 400px),380px)}
 .six{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 @media (max-height:567px){.guess[data-stroke] .big{width:min(100%,max(120px,100dvh - 338px))}}
 @media (min-width:900px) and (min-height:600px){.guess[data-stroke]>.big{grid-area:3/1/7/2;width:min(100%,calc(100dvh - 130px))}.guess[data-stroke]>:is(#tip,.picks,button){grid-column:2;align-self:start}}
+
+/* 人手一台 */
+.code{font-variant-numeric:tabular-nums;letter-spacing:.06em}h2>.code{font-size:44px;line-height:1.1}
+.codebox{display:grid;grid-template-columns:1fr auto;gap:8px}.codebox input{min-width:0;font-size:20px;font-variant-numeric:tabular-nums}.codebox button{min-width:88px}#sheet-form{display:grid;gap:8px}
+.invite{display:grid;grid-template-columns:minmax(0,170px) 1fr;gap:12px;align-items:center}.qr{width:100%;aspect-ratio:1;border-radius:10px}
+.cheer{font-weight:700;text-align:center}.report{display:flex;justify-content:space-between;align-items:center;gap:8px}.report .code{font-size:32px;line-height:1.2}
+.said{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:18px}.said li{display:flex;justify-content:space-between;gap:12px;min-height:32px;align-items:center}
+.guess[data-table] .big{width:min(100%,max(150px,100dvh - 420px),380px)}
+@media (max-height:567px){.guess[data-table] .big{width:min(100%,max(120px,100dvh - 340px))}}
+@media (min-width:900px) and (min-height:600px){.guess[data-table] .big{width:min(100%,calc(100dvh - 130px))}.guess[data-table]>.two{grid-column:2;align-self:start}}
+[data-table] .pair.wide svg{width:min(100%,max(150px,100dvh - 430px),360px);justify-self:center}

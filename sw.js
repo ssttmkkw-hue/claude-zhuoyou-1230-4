@@ -3,7 +3,7 @@
 'use strict';
 const CACHE = 'quhua-1', WAIT = 5000;
 const FILES = ['./', 'css/style.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
-  ...['shapes', 'words', 'ai', 'looks', 'alike', 'clock', 'score', 'game', 'duo', 'party', 'match', 'diary', 'teach', 'album', 'riddle', 'dash', 'golf', 'morph', 'stroke', 'spark', 'pact', 'crowd', 'mimic', 'tale', 'backup', 'recap', 'film', 'poster', 'sound', 'guide', 'main'].map(n => `js/${n}.js`)];
+  ...['shapes', 'words', 'ai', 'looks', 'alike', 'clock', 'score', 'game', 'duo', 'party', 'match', 'diary', 'teach', 'album', 'riddle', 'dash', 'golf', 'morph', 'stroke', 'spark', 'pact', 'crowd', 'mimic', 'tale', 'table', 'qr', 'backup', 'recap', 'film', 'poster', 'sound', 'guide', 'main'].map(n => `js/${n}.js`)];
 const urls = FILES.map(f => new URL(f, self.registration.scope).href), weak = new Set(); // weak：网太慢、整页已改用存着的那些页面，后面的文件也用存着的，免得新旧混用
 
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(urls.map(u => new Request(u, { cache: 'reload' }))))); });

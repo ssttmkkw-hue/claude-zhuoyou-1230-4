@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const { shapes: S, words: W, alike: J, clock: K, ai: A, match: M, game: G, guide: U, recap: R, film: F, poster: I, sound: Z, teach: T, diary: Y, album: B, riddle: Q, backup: P, looks: L, spark: H, dash: X, golf: O, morph: V, stroke: D, pact: E, crowd: C, tale: N } = window.QH;
+  const { shapes: S, words: W, alike: J, clock: K, ai: A, match: M, game: G, guide: U, recap: R, film: F, poster: I, sound: Z, teach: T, diary: Y, album: B, riddle: Q, backup: P, looks: L, spark: H, dash: X, golf: O, morph: V, stroke: D, pact: E, crowd: C, tale: N, table: TB, qr: QR } = window.QH;
   const app = document.getElementById('app'), live = document.getElementById('live');
   const SEAT = [{ name: '你', mark: '●' }, { name: '甲', mark: '▲' }, { name: '乙', mark: '■' }];
   const PLAYERS = [{ name: '玩家一', mark: '●' }, { name: '玩家二', mark: '▲' }]; // 同机双人
@@ -63,12 +63,12 @@
   const KIND = { solo: '单人', duo: '双人', party: '聚会' };
   const nowAt = m => m.daily ? `每日一题（${M.dayName(m.daily)}）` : `${KIND[m.mode]}局第 ${m.rounds.length} ${m.mode === 'party' ? '幅' : '轮'}`;
   /* 朋友发来的词库链接。读过就从地址里去掉，免得刷新后又盖掉自己写的。 */
-  let gift = null, dare = null, quiz = null, race = null, bout = null, shift = null, story = null, touch = null; // touch 是朋友添的几笔；story 是传到自己手里的“越传越歪”；bout 是朋友发来的省着画；shift 是朋友发来的变一变；race 是朋友发来的连猜成绩； quiz 是朋友发来的画谜；dare 是朋友发来的同题挑战；应战或改玩别的之前留在地址里，刷新不丢
+  let gift = null, dare = null, quiz = null, race = null, bout = null, shift = null, story = null, touch = null, desk = null; // desk 是朋友喊你上的那一桌；touch 是朋友添的几笔；story 是传到自己手里的“越传越歪”；bout 是朋友发来的省着画；shift 是朋友发来的变一变；race 是朋友发来的连猜成绩； quiz 是朋友发来的画谜；dare 是朋友发来的同题挑战；应战或改玩别的之前留在地址里，刷新不丢
   const clearHash = () => { try { history.replaceState(null, '', location.pathname + location.search); } catch { /* 留着也不要紧 */ } };
-  const dropDare = () => { dare = quiz = race = bout = shift = story = touch = null; if (/^#[cdtgsmpvo]=/.test(location.hash)) clearHash(); };
+  const dropDare = () => { dare = quiz = race = bout = shift = story = touch = desk = null; if (/^#[cdtgsmpvoj]=/.test(location.hash)) clearHash(); };
   function takeGift() {
-    const h = location.hash, k = D.unpack(h), t = N.unpack(h), m = O.unpack(h), v = V.unpack(h), s = X.unpack(h), q = Q.unpack(h), d = M.unpackDare(h), g = M.unpackBank(h), got = k || t || m || v || s || q || d || g;
-    if (!got) return false; touch = k; story = t; bout = m; shift = v; race = s; quiz = q; dare = d; gift = g;
+    const h = location.hash, j = TB.unpack(h), k = D.unpack(h), t = N.unpack(h), m = O.unpack(h), v = V.unpack(h), s = X.unpack(h), q = Q.unpack(h), d = M.unpackDare(h), g = M.unpackBank(h), got = j || k || t || m || v || s || q || d || g;
+    if (!got) return false; desk = j; touch = k; story = t; bout = m; shift = v; race = s; quiz = q; dare = d; gift = g;
     if (g || got.error) clearHash();
     return true;
   }
@@ -213,7 +213,7 @@
     busy = false; if (posted) setSack([]); // 发过的就不留了
     takeGift();
     const old = store.load(), ended = old && M.standings(old).done, shared = gift && !gift.error;
-    const asking = quiz && !quiz.error, racing = race && !race.error, bouting = bout && !bout.error, shifting = shift && !shift.error, telling = story && !story.error, touching = touch && !touch.error, dared = dare && !dare.error || asking || racing || bouting || shifting || telling || touching, fresh = !old && !seen(), practice = `<button id="practice"${fresh && !dared ? ' class="main"' : ''}>${fresh ? '第一次玩？先学怎么拼图' : '练一遍拼图，不计时'}</button>`;
+    const asking = quiz && !quiz.error, racing = race && !race.error, bouting = bout && !bout.error, shifting = shift && !shift.error, telling = story && !story.error, touching = touch && !touch.error, seating = desk && !desk.error, dared = dare && !dare.error || asking || racing || bouting || shifting || telling || touching || seating, fresh = !old && !seen(), practice = `<button id="practice"${fresh && !dared ? ' class="main"' : ''}>${fresh ? '第一次玩？先学怎么拼图' : '练一遍拼图，不计时'}</button>`;
     const tracks = asking ? trail(quiz) : [], guessed = tracks.some(g => g.log()) && { done: tracks.filter(g => g.view().done).length };
     const day = today(), log = diary(), played = Y.scoreOf(log, day) !== undefined, todays = Y.gameOf(log, day), twin = dare && !dare.error && dare.daily ? Y.gameOf(log, dare.daily) : null, run = M.streak(log.days, day), onDaily = old && old.daily && !old.redo && !ended, rematch = !!twin; // 自己也玩过朋友发来的那一天，直接摆出来比
     const asked = params.get('head'), lean = old && old.mode === 'solo' && !old.daily ? LEVELS[level(old.head || 0)].head : LEVELS.some(l => asked !== null && l.head === +asked) ? +asked : LEVELS[0].head;
@@ -222,20 +222,24 @@
     const heads = old && old.mode === 'party' ? old.names.length : Math.min(M.CROWD.max, Math.max(M.CROWD.min, names.filter(Boolean).length));
     const mine = read(BANK_KEY, ''), keepMine = shared && mine.trim() && mine.trim() !== gift.words.join(' ');
     if (shared) unfolded = true;
+    const dailyCard = desk || touch || story || shift || bout || race || quiz || dare ? '' : `<div class="gift daily"><h2>每日一题<small>${M.dayName(day)}</small></h2><p>${played ? `今天得了 <b>${signed(Y.scoreOf(log, day))} 分</b>，连着玩了 ${run} 天。明天换新题。` : `今天谁打开都是这道题，只玩一轮。${run ? `你已经连着玩了 ${run} 天。` : ''}`}</p><div class="${played && !todays ? '' : 'two'}">${!played ? `<button id="today">${onDaily && old.daily === day ? '接着玩今天的题' : '玩今天的题'}</button>` : todays ? '<button id="today">看今天的成绩</button>' : ''}<button id="days">往日的题</button></div></div>`;
     page(`<section class="page"><div class="title"><div><h1>抢画快猜</h1><p>领一个词，用图元拼出来，让别人猜。</p></div>${scene()}</div>
       ${gift ? `<p class="gift">${shared ? `朋友发来 ${gift.words.length} 个词，已经填在下面的“自己出词”里。` : `朋友发来的词库用不了：${esc(gift.error)}。`}</p>` : ''}
-      ${touch ? touching ? `<div class="gift dare"><h2>朋友只添了几笔，请你猜</h2><p>${touch.list.length} 幅画，底图都是现成的，朋友在上面一笔一笔添。搭档当时得了 <b>${touch.total}/${touch.list.length * D.TRIES} 分</b>，看你能不能猜得更快。</p><button class="main" id="touchgo">来猜</button></div>` : `<p class="gift">朋友添的画打不开：${esc(touch.error)}。</p>` : story ? taleCard(story) : shift ? shifting ? `<div class="gift dare"><h2>朋友找你比谁改得少</h2><p>变一变，不限时。五幅画，朋友一共记了 <b>${shift.total} 处</b>。同样的题，看你能不能改得更少。</p><button class="main" id="shiftgo">来比</button></div>` : `<p class="gift">朋友发来的变一变打不开：${esc(shift.error)}。</p>` : bout ? bouting ? `<div class="gift dare"><h2>朋友找你比谁省</h2><p>省着画${bout.tough ? '的挑剔档，甲和乙都要认出来' : ''}，不限时。五个词，朋友一共记了 <b>${bout.total} 件</b>。同样的题，看你能不能用得更少。</p><button class="main" id="boutgo">来比</button></div>` : `<p class="gift">朋友发来的省着画打不开：${esc(bout.error)}。</p>` : race ? racing ? `<div class="gift dare"><h2>朋友找你比眼力</h2><p>看图连猜${race.version === X.TWIN ? '，猜的是撞脸词' : ''}，朋友得了 <b>${race.score} 分</b>。你会遇到一模一样的题，看谁分高。</p><button class="main" id="racego">来比</button></div>` : `<p class="gift">朋友发来的连猜打不开：${esc(race.error)}。</p>` : quiz ? asking ? `<div class="gift dare"><h2>朋友画了${quiz.list.length > 1 ? ` ${quiz.list.length} ` : '一'}幅，请你猜</h2><p>${guessed ? guessed.done ? `已经猜完 ${guessed.done} 幅。` : '上次猜到一半，进度还在。' : quiz.list.length > 1 ? '每幅的图元一件件出现，看你能猜中几幅。' : `用 ${quiz.list[0].pieces.length} 件图元拼的。图元一件件出现，看你看到第几件能猜中。`}</p><button class="main" id="solve">${guessed ? guessed.done === quiz.list.length ? '看总数' : '接着猜' : '来猜'}</button></div>` : `<p class="gift">朋友发来的画打不开：${esc(quiz.error)}。</p>` : dare ? dare.error ? `<p class="gift">朋友发来的挑战用不了：${esc(dare.error)}。</p>` : `<div class="gift dare"><h2>朋友向你挑战</h2><p>${dare.daily ? `${M.dayName(dare.daily)}的每日一题，朋友拿了 <b>${signed(dare.scores[0])} 分</b>。${rematch ? `你拿了 <b>${signed(Y.scoreOf(log, dare.daily))} 分</b>，看看两边怎么画同一个词。` : '同一道题，只玩一轮，看你能不能超过。'}` : dare.mode === 'duo' ? `找个搭档一起来。同样的五轮题，朋友那一对猜中了 <b>${sum(dare.scores)}/${M.ROUNDS * 2}</b>。每幅 ${45 * dare.pace} 秒${dare.cap ? `，只用 ${dare.cap} 件图元` : dare.kit ? '，每轮只给两种图元' : dare.mix ? '，每轮换一个限制' : ''}，看你们能不能超过。` : `同样的五轮题，朋友拿了 <b>${signed(sum(dare.scores))} 分</b>。${LEVELS[level(dare.head)].name}难度，每轮 ${45 * dare.pace} 秒${dare.kit ? '，每轮只给三种图元' : ''}，看你能不能超过。`}${dare.pics === undefined || rematch ? '' : '每轮揭晓后，还能看到朋友怎么画同一个词。'}</p><button class="main" id="accept">${rematch ? '和朋友比一比' : '接受挑战'}</button></div>` : `<div class="gift daily"><h2>每日一题<small>${M.dayName(day)}</small></h2><p>${played ? `今天得了 <b>${signed(Y.scoreOf(log, day))} 分</b>，连着玩了 ${run} 天。明天换新题。` : `今天谁打开都是这道题，只玩一轮。${run ? `你已经连着玩了 ${run} 天。` : ''}`}</p><div class="${played && !todays ? '' : 'two'}">${!played ? `<button id="today">${onDaily && old.daily === day ? '接着玩今天的题' : '玩今天的题'}</button>` : todays ? '<button id="today">看今天的成绩</button>' : ''}<button id="days">往日的题</button></div></div>`}
-      ${fresh && !gift ? practice : ''}<div class="tiles">${tile('stroke', '只添一笔', strokeNote(), 0, [['arc', 3, 2.2, 4.6], ['line', 3, 4.4, 2, 90]])}${tile('tale', '越传越歪', taleNote(), 5, [['rect', 1.7, 1.9, 2.6], ['line', 1.7, 1.9, 1.2], ['circle', 4.4, 4.2, 2.4], ['arc', 4.3, 1.5, 1.8, 45], ['arc', 1.8, 4.5, 1.8, 225]])}${tile('dash', '看图连猜', dashBest() || dashBest(1) ? `最好 ${[dashBest() && dashBest().score, dashBest(1) && `撞脸 ${dashBest(1).score}`].filter(Boolean).join('、')} 分` : '不用画，抢着认', 1, [['circle', 2.6, 2.6, 3.4], ['line', 4.6, 4.6, 2, 45]])}${tile('golf', '省着画', golfNow() ? `接着画第 ${golfNow().done.length + 1} 题` : golfBest() || golfBest(1) ? `最好 ${[golfBest(), golfBest(1) && `挑剔 ${golfBest(1)}`].filter(Boolean).join('、')}${golfBest(1) ? '' : ' 件'}` : '不限时，比谁省', 3, [['circle', 3, 2.2, 3], ['rect', 3, 4.6, 1.6]])}${tile('morph', '变一变', morphNow() ? `接着改第 ${morphNow().done.length + 1} 题` : morphBest() ? `最好 ${morphBest()} 处` : '台灯改成乌龟', 2, [['circle', 1.6, 3, 2.4], ['line', 3.3, 3, 1.2], ['tri', 4.7, 3, 2.2]])}${fresh ? '' : tile('compose', '画给朋友猜', '发条链接就能猜', 2, [['rect', 3, 3.2, 4.8], ['line', 2, 2.9, 2.4, 45], ['line', 4, 2.9, 2.4, 135]]) + tile('album', '画册', `收了 ${album().length}/${B.TOTAL}`, 4, [['rect', 3, 3, 4.6], ['tri', 2.7, 3.7, 2.4], ['circle', 4.3, 2, 1]])}</div>
+      ${desk ? seating ? `<div class="gift dare"><h2>朋友喊你上桌</h2><p>桌号 <b>${desk.code}</b>，${tableKind(TB.about(desk.code))}。各用各的手机，坐到一起，同时画。</p><button class="main" id="deskgo">上桌</button></div>` : `<p class="gift">上桌的链接打不开：${esc(desk.error)}。</p>` : touch ? touching ? `<div class="gift dare"><h2>朋友只添了几笔，请你猜</h2><p>${touch.list.length} 幅画，底图都是现成的，朋友在上面一笔一笔添。搭档当时得了 <b>${touch.total}/${touch.list.length * D.TRIES} 分</b>，看你能不能猜得更快。</p><button class="main" id="touchgo">来猜</button></div>` : `<p class="gift">朋友添的画打不开：${esc(touch.error)}。</p>` : story ? taleCard(story) : shift ? shifting ? `<div class="gift dare"><h2>朋友找你比谁改得少</h2><p>变一变，不限时。五幅画，朋友一共记了 <b>${shift.total} 处</b>。同样的题，看你能不能改得更少。</p><button class="main" id="shiftgo">来比</button></div>` : `<p class="gift">朋友发来的变一变打不开：${esc(shift.error)}。</p>` : bout ? bouting ? `<div class="gift dare"><h2>朋友找你比谁省</h2><p>省着画${bout.tough ? '的挑剔档，甲和乙都要认出来' : ''}，不限时。五个词，朋友一共记了 <b>${bout.total} 件</b>。同样的题，看你能不能用得更少。</p><button class="main" id="boutgo">来比</button></div>` : `<p class="gift">朋友发来的省着画打不开：${esc(bout.error)}。</p>` : race ? racing ? `<div class="gift dare"><h2>朋友找你比眼力</h2><p>看图连猜${race.version === X.TWIN ? '，猜的是撞脸词' : ''}，朋友得了 <b>${race.score} 分</b>。你会遇到一模一样的题，看谁分高。</p><button class="main" id="racego">来比</button></div>` : `<p class="gift">朋友发来的连猜打不开：${esc(race.error)}。</p>` : quiz ? asking ? `<div class="gift dare"><h2>朋友画了${quiz.list.length > 1 ? ` ${quiz.list.length} ` : '一'}幅，请你猜</h2><p>${guessed ? guessed.done ? `已经猜完 ${guessed.done} 幅。` : '上次猜到一半，进度还在。' : quiz.list.length > 1 ? '每幅的图元一件件出现，看你能猜中几幅。' : `用 ${quiz.list[0].pieces.length} 件图元拼的。图元一件件出现，看你看到第几件能猜中。`}</p><button class="main" id="solve">${guessed ? guessed.done === quiz.list.length ? '看总数' : '接着猜' : '来猜'}</button></div>` : `<p class="gift">朋友发来的画打不开：${esc(quiz.error)}。</p>` : dare ? dare.error ? `<p class="gift">朋友发来的挑战用不了：${esc(dare.error)}。</p>` : `<div class="gift dare"><h2>朋友向你挑战</h2><p>${dare.daily ? `${M.dayName(dare.daily)}的每日一题，朋友拿了 <b>${signed(dare.scores[0])} 分</b>。${rematch ? `你拿了 <b>${signed(Y.scoreOf(log, dare.daily))} 分</b>，看看两边怎么画同一个词。` : '同一道题，只玩一轮，看你能不能超过。'}` : dare.mode === 'duo' ? `找个搭档一起来。同样的五轮题，朋友那一对猜中了 <b>${sum(dare.scores)}/${M.ROUNDS * 2}</b>。每幅 ${45 * dare.pace} 秒${dare.cap ? `，只用 ${dare.cap} 件图元` : dare.kit ? '，每轮只给两种图元' : dare.mix ? '，每轮换一个限制' : ''}，看你们能不能超过。` : `同样的五轮题，朋友拿了 <b>${signed(sum(dare.scores))} 分</b>。${LEVELS[level(dare.head)].name}难度，每轮 ${45 * dare.pace} 秒${dare.kit ? '，每轮只给三种图元' : ''}，看你能不能超过。`}${dare.pics === undefined || rematch ? '' : '每轮揭晓后，还能看到朋友怎么画同一个词。'}</p><button class="main" id="accept">${rematch ? '和朋友比一比' : '接受挑战'}</button></div>` : ''}
       <div class="foot start">${old ? `<button${dared ? '' : ' class="main"'} id="resume-match">${resumeText(old, ended)}</button>` : ''}
         <h2 id="mode-title">几个人玩</h2>${options('mode', [['solo', '一个人', '对甲和乙'], ['duo', '两个人', '默契挑战'], ['party', '三到六人', '聚会抢答']], first, 'three')}
-        <div class="opt" data-for="solo"><h3 id="head-title">难度</h3>${options('head', LEVELS.map(l => [l.head, l.name, l.tip]), lean, 'three')}<h3 id="face-title">画什么词</h3>${options('face', [['', '普通词', '六个各不相同'], [1, '撞脸词', '六个都长得像']], old && old.mode === 'solo' && M.isAlike(old) ? 1 : '')}<p id="twin" class="note">${TWINS}</p><p id="best" class="note"></p><button id="book"></button></div>
+        <div class="opt" data-for="solo"><h3 id="head-title">难度</h3>${options('head', LEVELS.map(l => [l.head, l.name, l.tip]), lean, 'three')}<p id="best" class="note"></p></div>
         <div class="opt" data-for="duo"><h3>你们叫什么，可以不写</h3><div class="names">${pairRaw().map((s, i) => `<input type="text" id="pair-${i}" maxlength="${M.CROWD.len}" autocomplete="off" aria-label="${i ? '第二' : '第一'}个人的名字" placeholder="${M.NICK[i]}" value="${esc(s)}">`).join('')}</div>${mates().length ? `<button id="mates">默契册（${mates().length} 局）</button>` : ''}</div>
         <div class="opt" data-for="party"><h3 id="heads-title">人数</h3>${options('heads', [3, 4, 5, 6].map(n => [n, n + ' 人']), heads, 'four')}
           <h3>按座位顺序写名字，可以不写</h3><div class="names">${M.NICK.map((d, i) => `<input type="text" id="name-${i}" maxlength="${M.CROWD.len}" autocomplete="off" aria-label="第 ${i + 1} 个人的名字" placeholder="${d}" value="${esc(names[i] || '')}">`).join('')}</div>${crowds().length ? `<button id="crowds">聚会册（${crowds().length} 局）</button>` : ''}</div>
+        <p id="names-note" class="note bad" aria-live="polite"></p>
+        <button class="${dared || old && !ended || fresh && !gift ? '' : 'main'}" id="go"></button>${fresh && !gift ? practice : ''}${storeNote()}
+        <div class="opt" data-for="duo party"><button id="each">每人都有手机？各用各的，同时画</button></div>
         <button id="more" aria-controls="extra"><span id="more-title"></span><small id="picked"></small></button>
         <div id="extra" class="extra"${unfolded ? '' : ' hidden'}>
-        <div class="opt" data-for="solo"><h3 id="quick-title">猜词怎么交</h3>${options('quick', [['', '选词再确认'], [1, '点一下就交']], read(QUICK, ''))}
-          <h3 id="trio-title">图元怎么给</h3>${options('trio', [['', '五种都给'], [1, '限定图元', '每轮只给三种']], old && old.mode === 'solo' && old.kit ? 1 : '')}</div>
+        <div class="opt" data-for="solo"><h3 id="face-title">画什么词</h3>${options('face', [['', '普通词', '六个各不相同'], [1, '撞脸词', '六个都长得像']], old && old.mode === 'solo' && M.isAlike(old) ? 1 : '')}<p id="twin" class="note">${TWINS}</p>
+          <h3 id="quick-title">猜词怎么交</h3>${options('quick', [['', '选词再确认'], [1, '点一下就交']], read(QUICK, ''))}
+          <h3 id="trio-title">图元怎么给</h3>${options('trio', [['', '五种都给'], [1, '限定图元', '每轮只给三种']], old && old.mode === 'solo' && old.kit ? 1 : '')}<button id="book"></button></div>
         <div class="opt" data-for="party"><h3 id="laps-title">每人画几幅</h3>${options('laps', [[1, '一幅'], [2, '两幅']], old && old.laps || 1)}
           <h3 id="relay-title">怎么画</h3>${options('relay', [['', '一个人画'], [1, '两人接力', '轮流各放一件']], old && old.relay ? 1 : '')}<p id="relay-note" class="note">满 ${M.CROWD.relay} 个人才能接力：两人画，其余人猜。</p></div>
         <h3 id="pace-title">每幅限时</h3>${options('pace', [[1, '标准 45 秒'], [2, '慢速 90 秒']], old && old.pace || 1)}
@@ -246,8 +250,9 @@
             <div class="two"><button id="share">复制词库链接</button><button id="mine"${keepMine ? '' : ' hidden'}>换回我写的词</button></div><input id="link" type="text" readonly hidden aria-label="词库链接，长按可复制">
             <p class="note">${min} 到 ${max} 个词，每个最多 ${len} 个字。<span id="enough"></span>词存在这台手机上；链接里带着这些词，只发给一起玩的人。</p></div></div>
         </div>
-        <p id="names-note" class="note bad" aria-live="polite"></p>
-        <button class="${dared || old && !ended || fresh && !gift ? '' : 'main'}" id="go"></button>${storeNote()}</div>
+        </div>
+      ${dailyCard}
+      <h2>别的玩法</h2><div class="tiles">${tile('table', '人手一台', tableNote(), 0, [['rect', 1.5, 3, 4, 90], ['rect', 4.5, 3, 4, 90], ['circle', 1.5, 2.6, .9], ['tri', 4.5, 2.6, .9]])}${tile('stroke', '只添一笔', strokeNote(), 0, [['arc', 3, 2.2, 4.6], ['line', 3, 4.4, 2, 90]])}${tile('tale', '越传越歪', taleNote(), 5, [['rect', 1.7, 1.9, 2.6], ['line', 1.7, 1.9, 1.2], ['circle', 4.4, 4.2, 2.4], ['arc', 4.3, 1.5, 1.8, 45], ['arc', 1.8, 4.5, 1.8, 225]])}${tile('dash', '看图连猜', dashBest() || dashBest(1) ? `最好 ${[dashBest() && dashBest().score, dashBest(1) && `撞脸 ${dashBest(1).score}`].filter(Boolean).join('、')} 分` : '不用画，抢着认', 1, [['circle', 2.6, 2.6, 3.4], ['line', 4.6, 4.6, 2, 45]])}${tile('golf', '省着画', golfNow() ? `接着画第 ${golfNow().done.length + 1} 题` : golfBest() || golfBest(1) ? `最好 ${[golfBest(), golfBest(1) && `挑剔 ${golfBest(1)}`].filter(Boolean).join('、')}${golfBest(1) ? '' : ' 件'}` : '不限时，比谁省', 3, [['circle', 3, 2.2, 3], ['rect', 3, 4.6, 1.6]])}${tile('morph', '变一变', morphNow() ? `接着改第 ${morphNow().done.length + 1} 题` : morphBest() ? `最好 ${morphBest()} 处` : '台灯改成乌龟', 2, [['circle', 1.6, 3, 2.4], ['line', 3.3, 3, 1.2], ['tri', 4.7, 3, 2.2]])}${fresh ? '' : tile('compose', '画给朋友猜', '发条链接就能猜', 2, [['rect', 3, 3.2, 4.8], ['line', 2, 2.9, 2.4, 45], ['line', 4, 2.9, 2.4, 135]]) + tile('album', '画册', `收了 ${album().length}/${B.TOTAL}`, 4, [['rect', 3, 3, 4.6], ['tri', 2.7, 3.7, 2.4], ['circle', 4.3, 2, 1]])}</div>
       ${Object.entries(RULES).map(([m, html]) => `<div class="opt" data-for="${m}">${html}</div>`).join('')}
       ${fresh && !gift ? '' : practice}<div class="two"><button id="sound">${soundText()}</button><button id="move">备份与搬家</button></div></section><dialog id="movebox" aria-labelledby="movebox-title"></dialog><dialog id="bookbox" aria-labelledby="bookbox-title"></dialog><dialog id="albumbox" aria-labelledby="albumbox-title"></dialog>${posterBox}${daysBox}`);
     const $ = id => document.getElementById(id), val = n => app.querySelector(`[name=${n}]:checked`).value, box = $('words'), start = $('go');
@@ -263,8 +268,8 @@
       $('own').hidden = !own; $('wild').hidden = !wild && !(alike && mode !== 'solo'); if (alike && mode !== 'solo') put($('wild'), TWINS); if (wild) put($('wild'), `${wild === W.ODD ? '打瞌睡的猫、迟到的外星人、失恋的机器人' : '加班、社恐、猫把杯子推下桌'}……共 ${wild.length} 个，没有标准画法，怎么画全看你。${wild === W.ODD ? '两三件图元就能拼，适合极简。' : ''}`); $('mix-note').hidden = val('cap') !== 'mix'; $('share').disabled = !!p.error;
       put($('bank-note'), p.error || `已有 ${p.words.length} 个词，可以开始`); put($('enough'), `写够 ${drawings} 个，要画的词就不会重复。`); put($('names-note'), twin || (own && p.error && !unfolded ? `自己出词：${p.error}` : ''));
       $('extra').hidden = !unfolded; $('more').setAttribute('aria-expanded', unfolded); put($('more-title'), unfolded ? '收起选项' : '更多选项');
-      const odd = [mode === 'solo' && val('quick') && '点一下就交', mode === 'party' && laps === 2 && '每人两幅', relay && '两人接力', val('pace') === '2' && '慢速 90 秒', mode === 'solo' ? val('trio') && '限定图元' : { 3: '极简三件', 2: '极限两件', kit: '限定图元', mix: '每轮一变' }[val('cap')], own ? '自己出词' : wild ? M.packName(wild) : alike && mode !== 'solo' && '撞脸词'].filter(Boolean);
-      put($('picked'), odd.length ? `已选：${odd.join('、')}` : { solo: '限时、猜词方式、限定图元', duo: '限时、限定图元、画什么词', party: '幅数、接力、限时、画什么词' }[mode]);
+      const odd = [mode === 'solo' && val('quick') && '点一下就交', mode === 'party' && laps === 2 && '每人两幅', relay && '两人接力', val('pace') === '2' && '慢速 90 秒', mode === 'solo' ? val('trio') && '限定图元' : { 3: '极简三件', 2: '极限两件', kit: '限定图元', mix: '每轮一变' }[val('cap')], own ? '自己出词' : wild ? M.packName(wild) : alike && '撞脸词'].filter(Boolean);
+      put($('picked'), odd.length ? `已选：${odd.join('、')}` : { solo: '画什么词、限时、限定图元', duo: '限时、限定图元、画什么词', party: '幅数、接力、限时、画什么词' }[mode]);
       const top = bestOf(+val('head'), +val('pace'), !!val('trio'), alike); put($('best'), top ? `这一档的最好成绩：${signed(top.score)} 分` : '');
       start.disabled = own && !!p.error || !!twin; delete start.dataset.armed;
       put(start, { solo: '开始，对甲和乙', duo: '开始默契挑战', party: `开始，共画 ${drawings} 幅` }[mode]);
@@ -297,6 +302,8 @@
     $('golf').onclick = () => { gift = null; dropDare(); golfIntro(); };
     $('morph').onclick = () => { gift = null; dropDare(); morphIntro(); };
     if (shifting) $('shiftgo').onclick = () => { const o = shift; dropDare(); morphIntro(o); };
+    $('table').onclick = $('each').onclick = () => { gift = null; dropDare(); tableIntro(); };
+    if (seating) $('deskgo').onclick = () => { const { code } = desk, s = tableSaved(); dropDare(); if (s && s.code === code) return tableGo(s); tableSeat(code); };
     $('stroke').onclick = () => { gift = null; dropDare(); strokeIntro(); };
     if (touching) $('touchgo').onclick = () => { const o = touch; dropDare(); markSeen(); strokeGo(D.accept(o)); };
     $('tale').onclick = () => { gift = null; dropDare(); taleIntro(); };
@@ -325,7 +332,7 @@
     $('sound').onclick = e => { Z.set(!Z.on); e.currentTarget.textContent = soundText(); Z.play('guess'); };
     if (old) $('resume-match').onclick = () => { const m = store.load(); if (!m) return home(); gift = null; match = m; if (M.standings(m).done) final(); else enter(m.rounds.length - 1, true); };
   }
-  window.addEventListener('hashchange', () => { if (!busy && app.querySelector('#go,#again-new,[data-riddle],[data-dash],[data-golf],[data-morph],[data-mates],[data-tale],[data-stroke]')) { if (/^#[wcdtgsmpvo]=/.test(location.hash)) home(); } });
+  window.addEventListener('hashchange', () => { if (!busy && app.querySelector('#go,#again-new,[data-riddle],[data-dash],[data-golf],[data-morph],[data-mates],[data-tale],[data-stroke],[data-table]')) { if (/^#[wcdtgsmpvoj]=/.test(location.hash)) home(); } });
 
   /* ---- 上手练习：走真正的作画台，但时间停住，也不碰存档 ---- */
   function rehearse() {
@@ -725,6 +732,119 @@
     const $ = id => document.getElementById(id); $('again').onclick = guarded(() => gift ? strokeIntro() : strokeGo(D.create(newSeed(), s.who, s.lot))); $('home').onclick = guarded(home);
     if (mine.length) $('copy').onclick = guarded(() => copyOut(`抢画快猜的只添一笔：同一张底图，我只添了一两笔，你看得出是什么吗？ ${here() + D.pack(s)}`, $('copy'), $('link')));
     if (s.best || gift && n > was) burst(2);
+  }
+
+  /* ---- 人手一台：各拿自己的手机，输同一个桌号，一起画，再把手机递一圈来猜，见 table.js。手机之间不传东西，不碰整局的存档 ---- */
+  const TABLE = 'quhua.table', TABLEWAY = 'quhua.tableway'; // 这台手机上打到哪了；上次选的人数和词
+  const tableSaved = () => { try { return TB.tidy(JSON.parse(read(TABLE, 'null'))); } catch { return null; } };
+  const tableNow = () => { const s = tableSaved(); return s && TB.turn(s).stage !== 'over' ? s : null; };
+  const tableKeep = s => { write(TABLE, JSON.stringify(s)); return true; };
+  const tableNote = () => { const s = tableNow(); return s ? `接着第 ${s.done.length + 1} 轮` : '2 到 6 人同时画'; };
+  const seatName = i => `${i + 1} 号`, tableCast = n => Array.from({ length: n }, (_, i) => ({ name: seatName(i), mark: MARKS[i] }));
+  const tableAt = s => `桌号 ${s.code}，第 ${s.done.length + 1} 轮，共 ${TB.about(s.code).rounds} 轮`;
+  const tableKind = a => `${a.n} 个人，${a.alike ? '撞脸词' : '普通词'}，${a.rounds} 轮`;
+  const qrOf = text => { const m = QR.make(text); if (!m) return ''; const n = m.length; return `<svg class="qr" viewBox="-4 -4 ${n + 8} ${n + 8}" role="img" aria-label="上桌的二维码" shape-rendering="crispEdges"><rect x="-4" y="-4" width="${n + 8}" height="${n + 8}" fill="#fff"/><path fill="#000" d="${m.map((row, r) => row.map((x, c) => x ? `M${c} ${r}h1v1h-1z` : '').join('')).join('')}"/></svg>`; };
+  function tableIntro() {
+    onOther = null; people = SEAT; const old = tableSaved(), going = old && TB.turn(old).stage !== 'over', [n, alike] = read(TABLEWAY, '4.').split('.'), fixed = params.get('seed');
+    page(`<section class="page" data-table><h2 tabindex="-1">人手一台</h2><p>各拿自己的手机，围着坐。不用等别人画完，大家同时画。</p>
+      <ol class="rules"><li>一个人开桌，其他人扫码，或者输桌号。</li><li>每人领一个词，一起画 45 秒。</li><li>画完把手机顺时针递一圈，猜别人手机上的画。</li><li>你的画被一个人猜中，你和猜中的人各得 1 分。</li></ol>
+      ${old ? `<button class="main" id="on">${going ? `接着桌号 ${old.code} 的第 ${old.done.length + 1} 轮` : `看桌号 ${old.code} 的总分`}</button>` : ''}
+      <h3><label for="code">别人开好了桌，输桌号</label></h3><div class="codebox"><input type="text" id="code" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="四位桌号"><button id="join">上桌</button></div><p class="note bad" id="codebad" aria-live="polite"></p>
+      <h2>我来开一桌</h2><h3 id="count-title">几个人</h3>${options('count', [2, 3, 4, 5, 6].map(x => [x, x + ' 人']), n, 'five')}
+      <h3 id="kind-title">画什么词</h3>${options('kind', [['', '普通词', '六个各不相同'], [1, '撞脸词', '六个都长得像']], alike || '')}
+      <button${old ? '' : ' class="main"'} id="host">开桌</button>
+      <div class="foot"><button id="home">回首页</button></div></section>`);
+    const $ = id => document.getElementById(id), val = q => app.querySelector(`[name=${q}]:checked`).value;
+    app.querySelectorAll('[type=radio]').forEach(i => { i.onchange = () => write(TABLEWAY, val('count') + '.' + val('kind')); });
+    /* 正打着的那桌别一碰就没了：要点两次。 */
+    const sure = b => { if (!going || b.dataset.armed) return true; b.dataset.armed = 1; b.textContent = '再点一次，放弃那一桌'; say(b.textContent); return false; };
+    const join = () => { const t = $('code').value.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 65248)).trim(), c = /^\d{4}$/.test(t) ? +t : 0; if (!TB.isCode(c)) { $('codebad').textContent = '桌号是四位数，问问开桌的人'; $('code').focus(); return; } if (going && old.code === c) return tableGo(old); if (sure($('join'))) tableSeat(c); };
+    if (old) $('on').onclick = guarded(() => tableGo(old));
+    $('host').onclick = guarded(() => { if (sure($('host'))) tableSeat(TB.make(+val('count'), !!val('kind'), fixed !== null && /^\d+$/.test(fixed) ? +fixed : newSeed()), true); });
+    $('join').onclick = guarded(join); $('code').onkeydown = e => { if (e.key === 'Enter') join(); }; $('code').oninput = () => { $('codebad').textContent = ''; };
+    $('home').onclick = guarded(home);
+  }
+  /* 坐下：开桌的人是 1 号，其余人从他起顺时针报数。 */
+  function tableSeat(code, host) {
+    const a = TB.about(code), url = here() + TB.pack(code); people = tableCast(a.n); onOther = null;
+    page(`<section class="page" data-table><p class="note">${tableKind(a)}</p><h2 tabindex="-1">桌号 <b class="code">${code}</b></h2>
+      ${host ? `<div class="invite">${qrOf(url)}<p>让大家扫这个码，或者打开游戏，点“人手一台”，输这个桌号。</p></div><button id="copy">复制链接，发到群里</button><input id="link" type="text" readonly hidden aria-label="上桌链接，长按可复制">` : ''}
+      <h3 id="seat-title">你是几号</h3>${options('seat', people.map((p, i) => [i, p.name]), host ? 0 : '', 'three')}<p class="note">开桌的人是 1 号，从 1 号起顺时针数。两个人不能同号。${tableNow() ? `坐下以后，没打完的桌号 ${tableNow().code} 就不留了。` : ''}</p>
+      <div class="foot"><button class="main" id="sit"${host ? '' : ' disabled'}>${host ? '都坐好了，开始' : '先选几号'}</button><button id="home">回首页</button></div></section>`);
+    const $ = id => document.getElementById(id), val = () => app.querySelector('[name=seat]:checked');
+    app.querySelectorAll('[name=seat]').forEach(i => { i.onchange = () => { $('sit').disabled = false; $('sit').textContent = `我是 ${seatName(+val().value)}，开始`; }; });
+    $('sit').onclick = guarded(() => { markSeen(); clearHash(); tableGo(TB.create(code, +val().value)); });
+    if (host) $('copy').onclick = guarded(() => copyOut(`一起玩抢画快猜，桌号 ${code}，各用各的手机： ${url}`, $('copy'), $('link'), '请长按下面的链接复制', '已复制，发到群里吧'));
+    $('home').onclick = guarded(home);
+  }
+  function tableGo(s) {
+    tableKeep(s); people = tableCast(TB.about(s.code).n); onOther = null; const t = TB.turn(s);
+    if (t.stage === 'draw') return s.draw ? tableDraw(s, true) : tableDeal(s);
+    if (t.stage === 'over') return tableOver(s);
+    tablePass(s, t);
+  }
+  function tableDeal(s) {
+    const v = TB.board(s).view(0), a = TB.about(s.code);
+    page(`<section class="page" data-table style="--me:var(--s${s.seat})"><p class="note">${tableAt(s)}</p><h2 tabindex="-1">这一轮：${esc(v.groupName)}</h2><p>你是 <b class="c${s.seat}">${marked(s.seat)}</b>，要画 <b class="c${s.seat}">${v.target + 1} ${esc(v.words[v.target])}</b>，别说出来。</p>${wordList(v, v.target)}
+      ${a.alike ? '<p><b class="spark">撞脸</b> 这六样画出来都差不多，先画最不一样的那一笔。</p>' : ''}<p class="note">对一下主题，大家应该都一样；不一样就是桌号输错了。也可能有人和你领到同一个词。</p>
+      <div class="foot">${storeNote()}<p class="cheer">都看好了吗？一起数三、二、一，同时点。</p><button class="main" id="draw">开画</button><button id="home">先到这里</button></div></section>`);
+    document.getElementById('draw').onclick = guarded(() => tableDraw(s)); document.getElementById('home').onclick = guarded(home);
+  }
+  function tableDraw(s, resumed) {
+    const game = TB.board(s); if (game.phase === 'preview') game.act(0, { type: 'start' }); const save = () => { s.draw = game.save(); return tableKeep(s); }; save();
+    play(game, { seat: s.seat, save, leave: home, end: () => tableGo(s), paused: resumed && [`接着画第 ${s.done.length + 1} 轮`, '画和时间都停在上次离开的时候。'] });
+  }
+  /* 递手机：还没转完就给下一个人猜，转完了还给主人。这一页没有词也没有画。 */
+  function tablePass(s, t) {
+    const back = t.stage === 'reveal', first = !s.g.length && !back;
+    page(`<section class="page pass" data-table><p class="note">${tableAt(s)}</p><h2 tabindex="-1">${first ? '画好了，' : ''}${back ? '转完一圈，还给' : '顺时针递给'}<strong class="c${t.seat}">${marked(t.seat)}</strong></h2>
+      <p>${back ? '看看大家把你的画猜成了什么。' : `这是 ${seatName(s.seat)}的手机。等大家都画好、猜好，再一起递。`}</p>
+      <div class="foot"><button class="main" id="take">我是 ${seatName(t.seat)}，接手</button><button id="quit">先到这里</button></div></section>`);
+    document.getElementById('take').onclick = guarded(() => back ? tableReveal(s) : tableGuess(s, t.seat)); document.getElementById('quit').onclick = guarded(home);
+  }
+  function tableGuess(s, seat) {
+    const g = TB.board(s), v = g.view(0), frames = g.frames(0), last = frames.length;
+    page(`<section class="page guess" data-table style="--me:var(--s${seat})"><h2 tabindex="-1">${seatName(seat)}，这是什么？</h2><p class="note">${seatName(s.seat)}画的。这一轮：${esc(v.groupName)}</p><div id="film"></div>
+      <div class="reel"><span id="step"></span><button id="replay"></button></div>
+      <div class="picks">${v.words.map((w, i) => `<button class="pick" data-word="${i}" aria-pressed="false"><b>${i + 1}</b>${esc(w)}<small></small></button>`).join('')}</div>
+      <div class="two"><button id="nope">看不出来</button><button class="main" id="submit" disabled>先选一个</button></div></section>`);
+    const $ = id => document.getElementById(id); let at = 0, pick = null, timer = 0, ended = 0;
+    const show = () => { setHTML($('film'), picture(at ? frames[at - 1] : [], s.seat, 'big')); $('step').textContent = last ? `第 ${at} 步，共 ${last} 步` : `${seatName(s.seat)}没有落笔`; $('replay').textContent = at < last ? '直接看成图' : '重看回放'; $('replay').disabled = !last; };
+    const roll = () => { clearInterval(timer); at = 0; show(); timer = setInterval(() => { if (at < last) at++; if (at >= last) { clearInterval(timer); ended = performance.now(); } show(); }, Math.max(150, Math.min(600, 9000 / (last || 1)))); };
+    $('replay').onclick = () => { if (at >= last && performance.now() - ended < 700) return; if (at < last) { clearInterval(timer); at = last; show(); } else roll(); };
+    app.querySelectorAll('[data-word]').forEach(b => { b.onclick = () => {
+      const w = +b.dataset.word; pick = pick === w ? null : w; app.querySelectorAll('[data-word]').forEach(x => x.setAttribute('aria-pressed', +x.dataset.word === pick));
+      $('submit').disabled = pick === null; $('submit').textContent = pick === null ? '先选一个' : `猜 ${pick + 1} ${v.words[pick]}`;
+    }; });
+    const send = w => guarded(() => { const x = w === undefined ? pick : w; if (x !== null && TB.guess(s, x)) { Z.play('guess'); tableGo(s); } });
+    $('submit').onclick = send(); $('nope').onclick = send(TB.PASS);
+    onHidden(() => tableGo(s)); const off = stopRound; stopRound = () => { off(); clearInterval(timer); }; roll();
+  }
+  function tableReveal(s) {
+    const g = TB.board(s), v = g.view(0), k = s.done.length, { n, rounds } = TB.about(s.code), w = TB.answer(s, k), ok = s.g.filter(x => x === w).length, ps = v.boards[0].pieces;
+    const finds = B.found('party', { groupName: v.groupName, words: v.words, answer: w, pieces: ps, guesses: s.g.map(word => ({ word })), limit: v.limit }), { list, fresh } = B.add(album(), finds); if (finds.length) write(ALBUM, JSON.stringify(list));
+    page(`<section class="page" data-table><p class="note">${tableAt(s)}</p><h2 tabindex="-1">${ok === n - 1 ? n > 2 ? '全都猜中了' : '猜中了' : ok ? `${ok} 个人猜中` : '没有人猜中'}</h2>
+      <article class="pair wide c${s.seat}">${picture(ps, s.seat)}<div>你画的是<strong>${w + 1} ${esc(v.words[w])}</strong></div></article>
+      <ul class="said">${s.g.map((x, j) => { const i = (s.seat + 1 + j) % n; return `<li><b class="c${i}">${marked(i)}</b><span>${x === w ? '✓ 猜中' : x === TB.PASS ? '看不出来' : `✗ 猜成 ${x + 1} ${esc(v.words[x])}`}</span></li>`; }).join('')}</ul>
+      ${fresh.length ? `<p class="gift">新收进画册：<b>${fresh.map(esc).join('、')}</b>。</p>` : ''}
+      <div class="foot"><p class="cheer">${k + 1 < rounds ? '互相看看都画了什么，再一起进下一轮。' : `${n === 2 ? '五' : '三'}轮画完了，去算总分。`}</p><button class="main" id="next">${k + 1 < rounds ? `第 ${k + 2} 轮` : '算总分'}</button></div></section>`);
+    Z.play(ok ? 'good' : 'bad'); if (ok) burst(ok === n - 1 ? 1 : .5);
+    document.getElementById('next').onclick = guarded(() => { TB.next(s); tableGo(s); });
+  }
+  /* 打完了：各报六位数，收齐了就排名次。只要一台手机收，想看的都可以收。 */
+  function tableOver(s, fresh) {
+    const a = TB.about(s.code), h = TB.hits(s), mine = h.reduce((x, y) => x + y, 0), left = a.n - 1 - s.sheets.length, t = TB.total(s), got = s.sheets.map(x => TB.unseal(s.code, x).seat), lack = people.map((_, i) => i).filter(i => i !== s.seat && !got.includes(i)), code = TB.seal(s.code, s.seat, h);
+    const top = t && t.rows[0].sum, best = f => { const m = Math.max(...t.rows.map(r => r[f])), l = t.rows.filter(r => r[f] === m); return m && l.length < a.n && l.length < 3 ? l.map(r => seatName(r.seat)).join('和 ') : ''; };
+    const rows = t && t.rows.map(r => `<li><span>第 ${t.rows.filter(x => x.sum > r.sum).length + 1}</span><span class="fame"><b class="c${r.seat}">${marked(r.seat)}${r.seat === s.seat ? '，你' : ''}</b><small>画被猜中 ${r.drew} 次，猜中别人 ${r.saw} 次</small></span><b>${r.sum}</b></li>`).join('');
+    page(`<section class="page" data-table><p class="note">桌号 ${s.code}，你是 ${seatName(s.seat)}</p><h2 tabindex="-1">${t ? a.n === 2 ? `两个人猜中 ${t.hits}/${t.of}` : `${t.rows.filter(r => r.sum === top).map(r => seatName(r.seat)).join('、')}${t.rows.filter(r => r.sum === top).length > 1 ? '并列第一' : '赢了'}` : `你的画被猜中 ${mine} 次`}</h2>
+      ${t ? `${a.n === 2 ? `<p class="tally"><b>${M.bond(t.hits).name}</b></p><p>${seatName(0)}的画猜中 ${t.rows.find(r => r.seat === 0).drew} 次，${seatName(1)}的画猜中 ${t.rows.find(r => r.seat === 1).drew} 次。</p>` : `<ol class="ranking">${rows}</ol><p>${[best('drew') && `画得最明白：<b>${best('drew')}</b>`, best('saw') && `眼最尖：<b>${best('saw')}</b>`, t.close.length && `最懂对方：<b>${t.close.map(p => `${seatName(p.a)}和 ${seatName(p.b)}`).join('、')}</b>`].filter(Boolean).join('；') || '大家不相上下'}。全桌一共猜中 ${t.hits}/${t.of} 次。</p>`}` : ''}
+      <div class="gift report"><p>你要报的数</p><b class="code" id="mynum">${code.slice(0, 3)} ${code.slice(3)}</b></div>
+      ${t ? '' : `<form id="sheet-form"><h3><label for="num">${got.length ? `还差 ${lack.map(seatName).join('、')}` : '收齐大家的数，算总分'}</label></h3><div class="codebox"><input type="text" id="num" inputmode="numeric" maxlength="7" autocomplete="off" placeholder="别人报的六位数"><button id="add">收下</button></div><p class="note" id="numbad" aria-live="polite">${fresh || `一台手机收就行，请大家轮流念。${left > 1 ? `一共要收 ${left} 个。` : ''}`}</p></form>`}
+      <h3>你画的</h3><div class="six">${s.done.map((d, k) => { const w = W.at(TB.deal(s.code)[k].group).words[TB.answer(s, k)].name; return `<figure class="look">${picture(TB.pieces(d), s.seat, 'proto')}<figcaption>${esc(w)}<br><small>${d.g.filter(x => x === TB.answer(s, k)).length}/${a.n - 1} 猜中</small></figcaption></figure>`; }).join('')}</div>
+      <div class="foot"><button${t ? ' class="main"' : ''} id="again">原班人马再来一桌</button><p class="note">大家都点它，会一起换到新桌号 ${TB.again(s.code)}，座位不变。</p><button id="home">回首页</button></div></section>`);
+    const $ = id => document.getElementById(id);
+    $('again').onclick = guarded(() => tableGo(TB.create(TB.again(s.code), s.seat))); $('home').onclick = guarded(home);
+    if (!t) $('sheet-form').onsubmit = e => { e.preventDefault(); const r = TB.take(s, $('num').value); if (!r.ok) { $('numbad').textContent = r.reason; $('numbad').classList.add('bad'); $('num').select(); return; } tableKeep(s); Z.play('guess'); tableOver(s, `收到 ${seatName(r.seat)}的数了。`); if (TB.total(s)) return burst(2); $('num').focus(); };
   }
 
   /* ---- 越传越歪：词变成画，画变成字，字再变成画，见 tale.js。一台手机轮着传，或发链接在群里接。不碰整局的存档 ---- */

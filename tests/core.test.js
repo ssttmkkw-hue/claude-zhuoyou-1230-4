@@ -1158,3 +1158,46 @@ test('只添一笔：链接只带真人添的，原样读回，朋友能一笔�
   for (const bad of [null, {}, { ...s, who: '3' }, { ...s, lot: 3 }, { ...s, done: [{ p: 'x', g: [] }] }, { ...D30.create(5, '1'), g: [1] }, { ...D30.create(5, 'gift'), gift: '1.zz' }]) assert.equal(D30.tidy(bad), null);
   assert.deepEqual(D30.best({ '1x2': 9, '2x1': 19, '3x1': 4, '2x5': '7' }), { '1x2': 9 }); const m = P30.merge({ stroke: { '1x2': 9 } }, P30.read(P30.pack({ stroke: { '1x2': 7, '2x1': 11 } }, '20261231')).data); assert.deepEqual(m.data.stroke, { '1x2': 9, '2x1': 11 }); assert.match(P30.tell(m.news).join(), /只添一笔/);
 });
+
+/* ---- 第 31 轮：人手一台 ---- */
+const T31 = require('../js/table.js'), Q31 = require('../js/qr.js'), W31 = require('../js/words.js');
+/* 一桌人从头打到尾，手机按顺时针递。say(画的人, 猜的人, 轮) 返回猜什么，不给就都猜中。 */
+function table31(code, say = (a, b, k) => T31.deal(code)[k].targets[a]) {
+  const { n, rounds } = T31.about(code), phones = Array.from({ length: n }, (_, i) => T31.create(code, i));
+  for (let k = 0; k < rounds; k++) for (const s of phones) {
+    assert.deepEqual(T31.turn(s), { stage: 'draw', seat: s.seat }); assert.equal(T31.guess(s, 1), false); assert.equal(T31.next(s), false);
+    const g = T31.board(s); g.act(0, { type: 'start' }); g.act(0, { type: 'add', shape: 'rect', x: 2, y: 3 }, 500); g.act(0, { type: 'finish' }, 900); s.draw = g.save();
+    for (let j = 1; j < n; j++) { const t = T31.turn(s); assert.deepEqual(t, { stage: 'guess', seat: (s.seat + j) % n }); assert.equal(T31.guess(s, 6), false); assert.ok(T31.guess(s, say(s.seat, t.seat, k))); assert.deepEqual(T31.tidy(JSON.parse(JSON.stringify(s))), s); }
+    assert.equal(T31.turn(s).stage, 'reveal'); assert.equal(T31.guess(s, 1), false); assert.ok(T31.next(s));
+  }
+  return phones;
+}
+test('人手一台：桌号说明人数和词；同一桌号每台手机算出一样的主题；一个词最多两人领到；发题和新桌号发布后不能改', () => {
+  for (let n = 2; n <= 6; n++) for (const alike of [false, true]) for (const seed of [0, 1, 899, 900, 4294967295]) { const c = T31.make(n, alike, seed), a = T31.about(c); assert.ok(T31.isCode(c)); assert.deepEqual([a.n, a.alike, a.rounds], [n, alike, n === 2 ? 5 : 3]); }
+  let h = 0; for (let c = 1000; c <= 9999; c++) {
+    const d = T31.deal(c), { n, alike, rounds } = T31.about(c); assert.equal(new Set(d.map(x => x.group)).size, rounds); for (const x of d) { assert.equal(W31.isAlike(x.group), alike); assert.equal(x.targets.length, n); for (const w of x.targets) assert.ok(x.targets.filter(y => y === w).length <= 2); }
+    const next = T31.again(c); assert.ok(T31.isCode(next) && next !== c && next % 10 === c % 10); h = Math.imul(h, 31) + JSON.stringify([d, next]).split('').reduce((a, ch) => a * 31 + ch.charCodeAt(0) | 0, 0) | 0;
+  }
+  assert.equal(h, -1108374621); const seen = new Set(); let c = 1234; while (!seen.has(c)) { seen.add(c); c = T31.again(c); } assert.equal(seen.size, 900, '接连再来，900 桌以内不重样');
+});
+test('人手一台：各台手机走完，报数互相收齐，每一台算出的总分都一样；念错、念重、念成别桌的都不收', () => {
+  for (const code of [1230, 1232, 4565, 7778, 9999 - 1]) {
+    const { n, rounds } = T31.about(code), say = (a, b, k) => (a * 3 + b * 5 + k) % 3 ? T31.deal(code)[k].targets[a] : (a + b + k) % 2 ? T31.PASS : (T31.deal(code)[k].targets[a] + 1) % 6, phones = table31(code, say), nums = phones.map(s => T31.seal(code, s.seat, T31.hits(s)));
+    const drew = phones.map(s => T31.hits(s).reduce((x, y) => x + y, 0)), saw = phones.map((_, b) => phones.reduce((sum, p, a) => sum + (a === b ? 0 : Array.from({ length: rounds }, (_, k) => say(a, b, k) === T31.deal(code)[k].targets[a]).filter(Boolean).length), 0));
+    const totals = phones.map(s => { assert.equal(T31.total(s), null); assert.match(T31.take(s, nums[s.seat]).reason, /同一个座位/); nums.forEach((x, i) => { if (i !== s.seat) { assert.deepEqual(T31.take(s, ` ${x.slice(0, 3)} ${x.slice(3)}`), { ok: true, seat: i }); assert.match(T31.take(s, x).reason, /同一个座位|已经收过/); } }); assert.deepEqual(T31.tidy(JSON.parse(JSON.stringify(s))), s); return T31.total(s); });
+    totals.forEach(t => assert.deepEqual(t, totals[0])); for (const r of totals[0].rows) assert.deepEqual([r.drew, r.saw, r.sum], [drew[r.seat], saw[r.seat], drew[r.seat] + saw[r.seat]]); assert.equal(totals[0].hits, drew.reduce((x, y) => x + y)); assert.equal(totals[0].of, n * (n - 1) * rounds);
+    for (const x of nums) for (let i = 0; i < 6; i++) for (let d = 0; d < 10; d++) if (+x[i] !== d) assert.equal(T31.unseal(code, x.slice(0, i) + d + x.slice(i + 1)), null, '错一位就认得出');
+    assert.equal(T31.unseal(code, '１２'), null); assert.ok(nums.filter(x => T31.unseal(code + 10, x)).length === 0, '别桌的不收');
+  }
+  for (const code of [1238, 1230]) { const { n, rounds } = T31.about(code), most = T31.seal(code, n - 1, Array(n - 1).fill(rounds)); assert.equal(most.length, 6); assert.deepEqual(T31.unseal(code, most).hits, Array(n - 1).fill(rounds)); }
+});
+test('人手一台：链接只有桌号；画到一半读得回；坏的链接和存档不要', () => {
+  assert.deepEqual(T31.unpack(T31.pack(1234)), { code: 1234, error: '' }); for (const bad of ['#j=', '#j=1.', '#j=1.123', '#j=1.0123', '#j=1.12345', '#j=2.1234']) assert.ok(T31.unpack(bad).error, bad); assert.equal(T31.unpack('#o=1'), null);
+  const s = T31.create(1234, 2), g = T31.board(s); g.act(0, { type: 'start' }); g.act(0, { type: 'add', shape: 'arc', x: 2, y: 3 }, 500); s.draw = g.save(); const back = T31.tidy(JSON.parse(JSON.stringify(s))); assert.deepEqual(back, s); assert.equal(T31.board(back).view(0).boards[0].pieces.length, 1); assert.equal(T31.turn(back).stage, 'draw');
+  assert.deepEqual(T31.tidy({ ...s, g: [1] }).g, [], '还没画完就不会有人猜过'); for (const bad of [null, {}, { ...s, v: 2 }, { ...s, code: 12 }, { ...s, seat: 4 }, { ...s, seat: '1' }, { ...s, done: [{ p: 'x', g: [1, 1, 1] }] }, { ...s, done: [{ p: '0', g: [1] }] }, { ...s, g: [9] }]) assert.equal(T31.tidy(bad), null);
+});
+test('二维码：大小、定位角、格式码都对，太长不画；用一种固定内容核对（内容已用别的软件扫过）', () => {
+  assert.equal(Q31.make('x'.repeat(107)), null); assert.equal(Q31.make('字'.repeat(36)), null); for (const [len, n] of [[17, 21], [18, 25], [32, 25], [53, 29], [78, 33], [106, 37]]) assert.equal(Q31.make('a'.repeat(len)).length, n);
+  const m = Q31.make('https://example.com/quhua/#j=1.1234'), n = m.length; for (const [r, c] of [[0, 0], [0, n - 7], [n - 7, 0]]) assert.deepEqual([0, 1, 2, 3].map(i => m[r + i].slice(c, c + 7).join('')), ['1111111', '1000001', '1011101', '1011101']);
+  assert.equal(require('crypto').createHash('sha1').update(m.map(r => r.join('')).join('\n')).digest('hex').slice(0, 12), '1e76f38bb223');
+});
