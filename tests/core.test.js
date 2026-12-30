@@ -1000,7 +1000,7 @@ test('越传越歪：几个人传几手，人人轮得到，最后写字的不�
 test('越传越歪：每一手的链接都能原样读回，看不出里面的字，坏的不收，最长也不过分', () => {
   const c = talk(['打瞌睡的猫', '生气的📺', '电视 <b>']); for (let k = 1; k <= 4; k++) { const part = { ...c, s: c.s.slice(0, k) }, link = N25.pack(part), r = N25.unpack(link); assert.match(link, /^#p=[0-9a-z.]+$/); assert.deepEqual([r.error, r.w, r.total, r.done, r.s], ['', c.w, 4, k === 4, part.s]); assert.ok(!decodeURIComponent(link).includes('猫')); }
   const link = N25.pack(c), p = link.slice(3).split('.'), swap = (i, v) => '#p=' + p.map((x, j) => j === i ? v : x).join('.');
-  for (const bad of ['#p=', '#p=1', '#p=1.4', '#p=1.4.' + p[2], link.slice(0, -1), link + '.0.0', swap(1, '5'), swap(1, '04'), swap(2, '0'), swap(2, 'zz'), swap(4, '0'), swap(4, p[4].repeat(7)), swap(5, 'zzz'), swap(6, '0')]) assert.equal(N25.unpack(bad).error, '链接不完整', bad); assert.match(N25.unpack(swap(0, '2')).error, /版本不同/); assert.equal(N25.unpack('#g=1.x'), null);
+  for (const bad of ['#p=', '#p=1', '#p=1.4', '#p=1.4.' + p[2], link.slice(0, -1), link + '.0.0', swap(1, '5'), swap(1, '04'), swap(2, '0'), swap(2, 'zz'), swap(4, '0'), swap(4, p[4].repeat(7)), swap(5, 'zzz'), swap(6, '0')]) assert.equal(N25.unpack(bad).error, '链接不完整', bad); assert.match(N25.unpack(swap(0, '3')).error, /版本不同/); assert.equal(N25.unpack('#g=1.x'), null);
   const full = N25.create({ total: 8 }); N25.begin(full, '十'.repeat(10)); while (N25.turn(full).stage !== 'done') N25.add(full, N25.turn(full).stage === 'draw' ? Array(N25.CAP).fill(dot(5)[0]) : '字'.repeat(10), '四个字名'); assert.ok(N25.pack(full).length < 550, String(N25.pack(full).length));
 });
 test('越传越歪：歪成什么样说的是真的；传画册不重复、坏的丢开、能随备份搬走', () => {
@@ -1047,4 +1047,24 @@ test('一个人玩越传越歪：两种起头都传得完，自己从不连着�
   }
   assert.equal(N25.lone({ total: 6, pace: 1, me: '甲' }).names[0], '我', '不和机器重名'); const t = N25.create({ total: 4, names: ['一', '二', '三', '甲'], bots: [3] }), u = N25.anew(t); assert.deepEqual([u.names, u.bots], [['二', '三', '甲', '一'], [2]]); assert.equal(N25.alone(t), false);
   for (const bots of [[], [4], [0], [3, 3], 'x', [0, 1, 2, 3]]) assert.equal(N25.resume({ ...t, bots }), null, JSON.stringify(bots)); assert.equal('bots' in N25.create({ total: 4, names: ['一', '二'] }), false);
+});
+
+/* ---- 第 27 轮：每幅三件、没人接时机器补位、常用字 ---- */
+test('越传越歪每幅三件：多了不收，机器也守规矩、只画一样并照实说；链接、存档、传画册都记得，老链接照旧', () => {
+  const c = N25.create({ total: 4, few: true }); N25.begin(c, '戴帽子的鱼'); assert.equal(N25.add(c, Array(N25.FEW + 1).fill(dot(1)[0])), false); assert.ok(N25.add(c, Array(N25.FEW).fill(dot(1)[0]))); N25.add(c, '加班'); assert.deepEqual(N25.resume(JSON.parse(JSON.stringify(c))), c);
+  const link = N25.pack(c), u = N25.unpack(link); assert.match(link, /^#p=2\./); assert.deepEqual([u.few, u.error, u.s], [1, '', c.s]); assert.match(N25.pack({ ...c, few: 0 }), /^#p=1\./); assert.equal('few' in N25.unpack(N25.pack({ ...c, few: 0 })), false);
+  const six = N25.create({ total: 4 }); N25.begin(six, '猫'); N25.add(six, Array(N25.CAP).fill(dot(1)[0])); assert.equal(N25.unpack(N25.pack(six).replace('#p=1', '#p=2')).error, '链接不完整', '说好三件却有六件'); assert.equal(N25.resume({ ...six, few: 1 }), null);
+  for (const w of [...N25.STARTS, ...X26.things().keys(), '两个圆三条线', '呵呵', '胖成球的小鸟']) for (const who of [0, 1]) { const { pieces } = X26.sketch(w, who, N25.FEW); assert.ok(pieces.length && pieces.length <= N25.FEW, w); }
+  assert.match(X26.sketch('加班', 1, N25.FEW).why, /画了电脑；只许 3 件，月亮就没画/); assert.doesNotMatch(X26.sketch('加班', 1).why, /只许/);
+  for (const first of [true, false]) { const l = N25.lone({ total: 6, pace: 1, few: true, first }); if (first) N25.begin(l, '加班'); while (N25.turn(l).stage !== 'done') N25.isBot(l) ? assert.ok(N25.botHand(l, '断网')) : assert.ok(N25.add(l, N25.turn(l).stage === 'draw' ? dot(3) : '皇冠')); const r = N25.of(l, '20261231'); assert.equal(r.few, 1); assert.deepEqual(N25.tidy([r]), [r]); r.s.forEach((h, i) => assert.equal(!!N25.whyOf(r, i), h.n !== '我')); assert.equal(N25.anew(l).few, 1); }
+});
+test('链接接龙没人接：甲或乙能补一手也能退掉，真人做的退不掉；补的只看眼前那一手，理由说得出', () => {
+  const c = N25.create({ total: 4 }); assert.equal(N25.aid(c, 0), false); N25.begin(c, '加班'); assert.equal(N25.aid(c, 0), false, '起头的画要人来'); N25.add(c, X26.sketch('小猫', 1).pieces, '老王'); c.sent = 1; const before = JSON.stringify(c.s);
+  assert.equal(N25.aid(c, 2), false); assert.ok(N25.aid(c, 1)); assert.deepEqual([c.aid, 'sent' in c, c.s[1].n, c.s[1].t], [1, false, '乙', '小猫']); assert.ok(N25.aid(c, 0)); assert.equal(c.aid, 2); assert.deepEqual(N25.resume(JSON.parse(JSON.stringify(c))), c);
+  assert.ok(N25.unaid(c)); assert.ok(N25.unaid(c)); assert.equal(N25.unaid(c), false); assert.equal(JSON.stringify(c.s), before); for (const aid of [9, -1, 1.5, 'x', 1]) assert.equal('aid' in N25.resume({ ...c, aid }), false, String(aid));
+  for (const i of [1, 0, 1]) assert.ok(N25.aid(c, i)); assert.equal(N25.aid(c, 0), false, '传完了'); const r = N25.of(c, '20261231'); assert.deepEqual([0, 1, 2, 3].map(i => !!N25.whyOf(r, i)), [false, true, true, true]); assert.equal(N25.aid(N25.lone({ total: 6, pace: 1 }), 0), false);
+});
+test('甲和乙看字：平常说的词多半认得，不把“被”“打”当东西；甲手滑时说的是真话', () => {
+  const daily = '刷牙 感冒 超市 快递 医生 妈妈 朋友 自拍 麻将 口红 望远镜 沙漠 青蛙 忍者 火锅 春天 生气 毕业 中奖 阴天 洗碗 剪指甲'.split(' '); for (const w of daily) assert.ok(X26.readWords(w).length, w); assert.equal(X26.readWords('被打').length, 0);
+  let n = 0; for (const w of X26.things().keys()) { const { pieces, why } = X26.sketch(w, 0), m = why.match(/要画(.+)，手太快，画成了差不多样子的(.+)$/); assert.doesNotMatch(X26.sketch(w, 1).why, /手太快/); if (!m) continue; n++; assert.equal(m[1], w); assert.notEqual(m[2], w); assert.ok(X26.see(pieces, 1).text, w); } assert.ok(n > 20 && n < 70, String(n));
 });

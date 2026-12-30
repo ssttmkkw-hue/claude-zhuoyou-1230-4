@@ -385,3 +385,8 @@ dialog::backdrop{background:#17263aa6}
 .hands{list-style:none;margin:0;padding:0;display:grid;gap:14px}.hands li{display:grid;gap:4px;scroll-margin-bottom:80px;outline:none}.hands li[hidden]{display:none}.hands small{font-size:16px;color:var(--soft)}.hands svg{width:min(100%,240px);aspect-ratio:1;justify-self:center;background:var(--paper);border-radius:10px}
 [data-tale] .talk p{margin:0}.doing{display:grid;gap:12px;margin:auto 0}.doing .face{width:88px}.doing h2{color:var(--ink)}.hands .why{font-size:15px;line-height:1.45;overflow-wrap:anywhere}
 #end{display:grid;gap:10px;scroll-margin-top:8px}#end[hidden],#turning[hidden],#after[hidden]{display:none}
+/* 写字时键盘弹出来：画、输入框和按钮都摆在键盘上面 */
+.page.typing{position:fixed;top:var(--top);left:0;right:0;height:var(--see);max-width:480px;margin:0 auto;padding:8px 12px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-content:center;align-items:center;background:var(--desk);z-index:5}
+.typing>:not(.big,#said,.foot),.typing>.foot>:not(#ok){display:none}
+.typing>.big{grid-column:1/-1;width:min(100%,max(90px,var(--see) - 76px),330px)}
+.typing>.foot{margin:0;padding:0}
