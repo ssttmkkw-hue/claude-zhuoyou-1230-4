@@ -7,7 +7,7 @@
   const W = root.QH && root.QH.words || require('./words.js');
   const C = root.QH && root.QH.score || require('./score.js');
   const AI = root.QH && root.QH.ai || require('./ai.js');
-  const LIMIT = 45000, COUNTDOWN = 3000, DRAW_EVERY = 4000, SCAN_EVERY = 3000, HEADS = [0, 24, 33];
+  const LIMIT = 45000, COUNTDOWN = 3000, DRAW_EVERY = 4000, SCAN_EVERY = 3000, HEADS = [0, 24, 33], OWN = '自己出的词';
 
   function rng(seed) { // mulberry32
     let a = seed >>> 0;
@@ -26,12 +26,13 @@
 
   /* opts.pace 为 2 时是慢速局，倒数、限时、机器落笔和看图都同比放大。
      opts.head 为机器让时的秒数：这之前只画不看，之后照常。慢速局同比放大。
-     opts.alone 为真时只有一席，用来给同机双人录制一幅画。 */
+     opts.alone 为真时只有一席，用来给同机双人录制一幅画。
+     opts.cap 为每幅最多几件；opts.words 为玩家自己写的六个词，没有画法，所以只能用于没有机器的双人局。 */
   function createGame(opts) {
     const SEATS = opts.alone ? [0] : [0, 1, 2], pace = opts.pace || 1;
-    const limit = LIMIT * pace, countdown = COUNTDOWN * pace, drawEvery = DRAW_EVERY * pace, scanEvery = SCAN_EVERY * pace, head = (opts.head || 0) * 1000 * pace;
+    const cap = opts.cap || S.MAX_PIECES, limit = LIMIT * pace, countdown = COUNTDOWN * pace, drawEvery = DRAW_EVERY * pace, scanEvery = SCAN_EVERY * pace, head = (opts.head || 0) * 1000 * pace;
     const seed = opts.seed >>> 0, rand = rng(seed);
-    const group = W.GROUPS[opts.group === undefined ? Math.floor(rand() * W.GROUPS.length) : opts.group];
+    const group = opts.words ? { name: OWN, words: opts.words.map(name => ({ name, protos: [] })) } : W.GROUPS[opts.group === undefined ? Math.floor(rand() * W.GROUPS.length) : opts.group];
     const dealt = shuffled([0, 1, 2, 3, 4, 5], rand).slice(0, 3), targets = opts.targets || dealt; // 指定词号只用于固定局面
     const round = opts.round || 0, order = SEATS.map(i => (i + round) % SEATS.length); // 同刻裁决顺序，每轮轮转
     const machines = opts.alone ? [] : opts.machines || [1, 2];
@@ -95,7 +96,7 @@
       let next = me.pieces.slice(), id = a.id;
       if (a.type === 'add') {
         if (!S.SHAPES[a.shape]) return no('没有这种图元');
-        if (next.length >= S.MAX_PIECES) return no('最多放 ' + S.MAX_PIECES + ' 件，请先删除一件');
+        if (next.length >= cap) return no('最多放 ' + cap + ' 件，请先删除一件');
         if (![a.x, a.y].every(v => v >= 0 && v <= S.GRID)) return no('要放在画板里');
         id = me.nextId;
         next.push(S.clamp({ id, shape: a.shape, x: a.x, y: a.y, size: a.size || 2, rot: a.rot || 0 }));
@@ -117,8 +118,8 @@
         } else return no('不认识的操作');
       }
       if (a.type === 'add') me.nextId++;
-      // 连着给同一件调大小算一步：撤销一次就回到调之前，双人回放也只算一帧
-      const same = a.type === 'resize' && me.last === id; me.last = a.type === 'resize' ? id : null;
+      // 连着给同一件调大小、或用键盘细移（fine）算一步：撤销一次就回到调之前，双人回放也只算一帧
+      const run = a.type === 'resize' || a.type === 'move' && a.fine ? a.type + id : null, same = run && me.last === run; me.last = run;
       if (same) me.frames.pop(); else me.history.push(me.pieces);
       me.pieces = next; me.frames.push(next); record(seat, a);
       return { ok: true, id };
@@ -153,7 +154,7 @@
     function view(seat) {
       const open = phase === 'reveal';
       return JSON.parse(JSON.stringify({
-        phase, seq, seat, round, order, now, limit, countdown, head, groupName: group.name, words: group.words.map(w => w.name),
+        phase, seq, seat, round, order, now, limit, countdown, head, cap, groupName: group.name, words: group.words.map(w => w.name),
         target: seats[seat].target, guesses: seats[seat].guesses, locked: seats[seat].locked,
         canUndo: seats[seat].history.length > 0,
         boards: seats.map(s => ({ pieces: s.pieces, locked: s.locked, guessed: Object.keys(s.guesses).map(Number) })), // 猜过谁是公开的，猜了什么不公开
@@ -175,7 +176,7 @@
     g.advanceTo(saved.t);
     return g;
   }
-  const api = { createGame, restore, shuffled, rng, LIMIT, COUNTDOWN, DRAW_EVERY, SCAN_EVERY, HEADS };
+  const api = { createGame, restore, shuffled, rng, LIMIT, COUNTDOWN, DRAW_EVERY, SCAN_EVERY, HEADS, OWN };
   root.QH = Object.assign(root.QH || {}, { game: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -24,7 +24,7 @@ await new Promise(r => server.once('listening', r));
 const BASE = `http://127.0.0.1:${server.address().port}${SUB}`;
 
 const prof = await mkdtemp(path.join(tmpdir(), 'quhua-'));
-const chrome = spawn(process.env.CHROME || 'google-chrome', ['--headless=new', '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0', '--user-data-dir=' + prof, 'about:blank']);
+const chrome = spawn(process.env.CHROME || 'google-chrome', ['--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--remote-debugging-port=0', '--user-data-dir=' + prof, 'about:blank']);
 const wsUrl = await new Promise((ok, bad) => { let s = ''; chrome.stderr.on('data', d => { s += d; const m = s.match(/ws:\/\/\S+/); if (m) ok(m[0]); }); chrome.on('exit', () => bad(new Error(s))); });
 const ws = new WebSocket(wsUrl); await new Promise(r => ws.onopen = r);
 let n = 0; const wait = new Map(), errors = [], requests = [];
@@ -303,6 +303,29 @@ try {
     const lose = head => { const m = M.create({ mode: 'solo', seed: 5, head }); for (let k = 0; k < 5; k++) { const g = M.open(m, k); g.act(0, { type: 'start' }); g.advanceTo(45000); m.rounds[k] = g.save(); } return m; };
     await seedMatch(lose(0)); await layout('可让时的总榜', true); await shot('320-24让时再来'); await sleep(520); assert.match(await js(`document.querySelector('#again-level').textContent`), /改玩普通（让你 24 秒）/); await tap('#again-level'); assert.match(await text(), /前 24 秒，甲和乙只画不猜/);
     await seedMatch(lose(33)); assert.equal(await js(`!!document.querySelector('#again-level')`), false, '已让到最多就不再给');
+  });
+  for (const [w, h] of [[320, 568], [390, 844]]) await step(`双人换个玩法 ${w}×${h}：自己出词加极简三件，长词不撑破，写的词刷新后还在`, async () => {
+    await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await open('?'); await tap('#duo-more'); await layout('换玩法', true); await shot(`${w}-30换玩法`); await sleep(520);
+    await tap('[name=bank][value="1"]'); assert.equal(await js(`document.querySelector('#begin').disabled`), true); assert.match(await text(), /至少要 6 个不同的词，还差 6 个/); await tap('#words'); const list = ['隔壁老王的茶杯子', '加班到天亮的猫咪', '<b>x</b>', '楼下那家煎饼摊儿', '永远修不好的打印', 'wifi又断了啊', '二姨的广场舞音响', '丢了三次的雨伞呀'];
+    await cdp('Input.insertText', { text: list.slice(0, 5).join('、') }); assert.match(await text(), /还差 1 个/); await cdp('Input.insertText', { text: '\n' + list.slice(5).join(' ') }); assert.match(await text(), /已有 8 个词/); await layout('写词', true); await shot(`${w}-31写词`);
+    await tap('#begin'); await sleep(520); await tap('#take'); const mine = await js(`document.querySelector('.mine').innerText`); assert.ok(list.some(x => mine.includes(x)), mine); assert.match(await text(), /只能用 3 件/); await layout('自出词看词', true); await shot(`${w}-32看词`); await draw(); await layout('自出词录制'); await shot(`${w}-33录制`);
+    for (let i = 0; i < 4; i++) { await tap('[data-tool=line]'); await tapCell(1.5 + i, 1.5 + i); } assert.equal(await count(), 3); assert.match(await js(`document.querySelector('#hint').textContent`), /最多放 3 件/); await hold('#finish', 850);
+    await sleep(520); await tap('#take'); await draw(); await tap('[data-tool=circle]'); await tapCell(2.5, 2.5); await tap('[data-do=cancel]'); await sleep(2300); assert.match(await js(`document.querySelector('#hint').textContent`), /还能放 2 件/); await hold('#finish', 850); await layout('自出词猜', true); await shot(`${w}-34猜`);
+    assert.equal(await js(`document.querySelectorAll('.picks b').length`), 6, '玩家写的标签只当文字'); await open('?', true); await tap('#resume-match'); assert.match(await text(), /请交给/); await open('?', true); await tap('#duo-more'); await tap('#duo-more'); assert.equal(await js(`document.querySelector('#words').value.includes('隔壁老王')&&!document.querySelector('#own').hidden`), true);
+  });
+  await step('总榜的名场面：单人、双人都有，图文对得上', async () => {
+    const solo = M.create({ mode: 'solo', seed: 21, head: 33 }); for (let k = 0; k < 5; k++) { const g = M.open(solo, k), v = g.view(0), other = [0, 1, 2, 3, 4, 5].filter(i => i !== v.target); g.act(0, { type: 'start' }); g.act(0, { type: 'add', shape: 'arc', x: 1, y: 1 }, 1000); g.act(0, { type: 'guess', to: 1, word: other[0] }, 20000 + k); g.act(0, { type: 'guess', to: 2, word: other[1] }, 21000); g.advanceTo(45000); solo.rounds[k] = g.save(); }
+    await seedMatch(solo); assert.match(await text(), /这一局的名场面[\s\S]*最意外的猜错/); assert.equal(await js(`[...document.querySelectorAll('.memory svg')].every(s=>s.querySelector('path'))`), true); await layout('名场面', true); await js(`document.querySelector('.memories').scrollIntoView()`); await shot('390-35名场面');
+  });
+  await step('音效：默认开，首次触摸后可放；关掉后不出声，刷新仍是关', async () => {
+    await open('?'); assert.match(await js(`document.querySelector('#sound').textContent`), /开/); await tap('#sound'); assert.match(await js(`document.querySelector('#sound').textContent`), /关/); assert.equal(await js(`QH.sound.play('drop')`), false); await open('?', true); assert.match(await js(`document.querySelector('#sound').textContent`), /关/); await tap('#sound'); await sleep(200); assert.equal(await js(`Object.keys({drop:1,guess:1,rival:1,finish:1,late:1,good:1,bad:1}).every(k=>QH.sound.play(k))`), true);
+  });
+  await step('横屏：停表并请人竖过来，竖回来点继续才走；键盘 Shift 加方向键细移', async () => {
+    const size = (w, h) => cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true });
+    await size(390, 844); await open('?seed=7&group=0'); await tap('#go'); await draw(); await tap('[data-tool=rect]'); await tapCell(2.5, 2.5); const a = await d0();
+    await js(`document.querySelector('#board').focus()`); const right = () => cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39, modifiers: 8 }); await right(); await right(); await sleep(40); assert.notEqual(await d0(), a); await tap('[data-do=undo]'); assert.equal(await d0(), a, '连着细移一次撤回');
+    await size(844, 390); await sleep(150); assert.match(await js(`document.querySelector('#pause').innerText`), /请把手机竖过来/); assert.equal(await js(`document.querySelector('#pause').open&&document.querySelector('#resume').disabled`), true); await layout('横屏'); await shot('横屏'); const t = await time(); await skip(3000); assert.equal(await time(), t);
+    await size(390, 844); await sleep(150); assert.match(await js(`document.querySelector('#pause').innerText`), /已暂停/); await skip(2000); assert.equal(await time(), t); await tap('#resume'); await skip(2000); assert.ok(await time() < t); assert.equal(await d0(), a);
   });
   await step('两个标签页：后开的接手，先开的停下且不覆盖；可以抢回', async () => {
     await open('?seed=7&group=0'); await tap('#go'); await draw(); await tap('[data-tool=arc]'); await tapCell(2.5, 2.5); const one = session;

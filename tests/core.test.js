@@ -64,7 +64,7 @@ test('揭晓前视图不含他人词号与暗猜，揭晓后才公开', () => {
   const g = started(); const o = g.view(1).target;
   g.act(1, { type: 'guess', to: 2, word: [0, 1, 2, 3, 4, 5].find(i => i !== o) });
   const v = g.view(0);
-  assert.deepEqual(Object.keys(v).sort(), ['answers', 'boards', 'bonus', 'canUndo', 'countdown', 'groupName', 'guesses', 'head', 'limit', 'locked', 'now', 'order', 'phase', 'reasons', 'round', 'score', 'seat', 'seq', 'target', 'timeUp', 'words']);
+  assert.deepEqual(Object.keys(v).sort(), ['answers', 'boards', 'bonus', 'canUndo', 'cap', 'countdown', 'groupName', 'guesses', 'head', 'limit', 'locked', 'now', 'order', 'phase', 'reasons', 'round', 'score', 'seat', 'seq', 'target', 'timeUp', 'words']);
   assert.equal(v.answers, null); assert.equal(v.score, null); assert.equal(v.reasons, null); assert.deepEqual(v.guesses, {});
   for (const b of v.boards) assert.deepEqual(Object.keys(b).sort(), ['guessed', 'locked', 'pieces']); assert.deepEqual(v.boards.map(b => b.guessed), [[], [2], []], '猜过谁公开，猜了什么不公开');
   g.advanceTo(G.LIMIT); assert.equal(new Set(g.view(0).answers).size, 3);
@@ -360,4 +360,41 @@ test('上手练习：五步按做到的程度推进，只进不退，甲乙的�
   g.act(0, { type: 'resize', id, by: 1 }, at); assert.equal(i = U.step(v(), i), 2); g.act(0, { type: 'add', shape: 'tri', x: 2.5, y: 1.5 }, at); assert.equal(i = U.step(v(), i), 3);
   g.act(0, { type: 'remove', id }, at); assert.equal(i = U.step(v(), i), 3, '删掉图元不倒退'); assert.ok(g.act(0, { type: 'guess', to: 1, word: 1 }, at).ok); assert.equal(U.step(v(), i), 4); assert.equal(U.STEPS, 5);
   assert.equal(U.advise(2, { folded: true }).cue, '[data-do=cancel]'); assert.equal(U.advise(2, {}).cue, '[data-tool=tri]'); assert.deepEqual(U.advise(0, { tool: 'rect' }).spot, [2, 4]);
+});
+
+test('极简三件：双人每幅最多三件，删掉还能再放；存档重放后仍是三件', () => {
+  const m = M.create({ mode: 'duo', seed: 11, cap: M.FEW }), g = M.open(m, 0), r = g.recorder(0), at = 1000; assert.ok(M.valid({ ...m, rounds: [g.save()] }));
+  r.act(0, { type: 'start' }); for (let i = 0; i < 3; i++) assert.ok(r.act(0, { type: 'add', shape: 'line', x: 1 + i, y: 2 }, at).ok);
+  assert.match(r.act(0, { type: 'add', shape: 'line', x: 3, y: 3 }, at).reason, /最多放 3 件/); assert.equal(r.view(0).cap, 3); assert.ok(r.act(0, { type: 'remove', id: 1 }, at).ok); assert.ok(r.act(0, { type: 'add', shape: 'circle', x: 3, y: 3 }, at).ok);
+  m.rounds = [g.save()]; assert.ok(M.valid(m)); assert.equal(M.open(m, 0).recorder(0).view(0).cap, 3);
+  assert.equal(M.valid({ ...m, cap: 99 }), false); assert.equal(M.valid({ ...M.create({ mode: 'solo', seed: 1, cap: 3 }), rounds: [{ acts: [], t: -3000 }] }), false, '单人局不能带极简');
+  assert.equal(M.create({ mode: 'duo', seed: 1 }).cap, undefined); assert.equal(S.MAX_PIECES, G.createGame({ seed: 1 }).view(0).cap);
+});
+test('自己出词：分隔、去重、数量和长度检查；五轮用词与要画的词尽量不重复', () => {
+  const p = M.parseBank(' 甲一，乙二、丙三\n丁四;戊五 己六 甲一 '); assert.deepEqual(p, { words: ['甲一', '乙二', '丙三', '丁四', '戊五', '己六'], error: '' });
+  assert.match(M.parseBank('').error, /还差 6 个/); assert.match(M.parseBank('一 二 三 四 五 五').error, /还差 1 个/); assert.match(M.parseBank('一 二 三 四 五 六七八九十一二三四').error, /太长/); assert.match(M.parseBank(Array.from({ length: 61 }, (_, i) => 'w' + i).join(' ')).error, /多了 1 个/);
+  for (const n of [6, 10, 13, 30, 60]) for (let seed = 1; seed < 20; seed++) {
+    const bank = Array.from({ length: n }, (_, i) => '词' + i), m = M.create({ mode: 'duo', seed, bank }), hs = M.hands(m), drawn = hs.flatMap(h => h.targets.map(t => h.words[t])); assert.deepEqual(M.hands(m), hs);
+    for (const h of hs) { assert.equal(new Set(h.words).size, 6); assert.equal(new Set(h.targets).size, 2); assert.ok(h.targets.every(t => t >= 0 && t < 6)); }
+    if (n >= 10) assert.equal(new Set(drawn).size, 10, `${n} 个词时十幅画应各不相同`); if (n >= 30) assert.equal(new Set(hs.flatMap(h => h.words)).size, 30);
+  }
+});
+test('自己出词的双人局：整局可存可续，猜中照算；词被改坏的存档作废', () => {
+  const bank = Array.from({ length: 12 }, (_, i) => '<b>' + i), m = M.create({ mode: 'duo', seed: 3, bank, cap: 3 }), g = M.open(m, 0), v = g.view(0), h = M.hands(m)[0]; assert.deepEqual(v.words, h.words); assert.equal(v.groupName, G.OWN);
+  for (const seat of [0, 1]) { const r = g.recorder(seat); r.act(0, { type: 'start' }); r.act(0, { type: 'add', shape: 'arc', x: 3, y: 3 }, 100); r.act(0, { type: 'finish' }, 200); }
+  assert.ok(g.guess(1, h.targets[0]).ok); assert.ok(g.guess(0, h.targets[1]).ok); m.rounds = [g.save()]; const back = JSON.parse(JSON.stringify(m)); assert.ok(M.valid(back)); assert.deepEqual(M.standings(back).totals, [2, 2]);
+  assert.equal(M.valid({ ...back, bank: bank.slice(0, 5) }), false); assert.equal(M.valid({ ...back, bank: [...bank.slice(0, 11), 7] }), true, '数字按文字处理'); assert.equal(M.valid({ ...back, bank: 'x' }), false);
+});
+test('趣味回顾：选出当时最像答案却被猜错的画、没人猜中的最抽象一幅、最快或最省的一次', () => {
+  const R = require('../js/recap.js'), i = 0, name = W.GROUPS[i].name, words = W.GROUPS[i].words.map(w => w.name), art = w => A.toPieces(W.GROUPS[i].words[w].protos[0]), blob = [{ id: 1, shape: 'arc', x: 1, y: 1, size: 1, rot: 90 }];
+  const duo = (k, b0, b1, a, g) => ({ k, view: { words, groupName: name, answers: a, guesses: g, boards: [b0, b1] } });
+  const cards = R.pick([duo(0, blob, art(1), [0, 1], [1, 2]), duo(1, art(0), art(1), [0, 1], [2, 0]), duo(2, art(2), blob, [2, 3], [3, 2])], true);
+  assert.deepEqual(cards.map(c => [c.kind, c.k, c.to]), [['miss', 1, 1], ['odd', 0, 0], ['lean', 2, 1]]);
+  assert.deepEqual(R.pick([duo(0, [], [], [0, 1], [2, 3])], true), [], '空画不上榜'); assert.equal(R.pick([{ k: 0, view: { words, groupName: G.OWN, answers: [0, 1], guesses: [2, 0], boards: [blob, blob] } }], true)[0].kind, 'miss');
+  const m = fullSolo(8), rounds = M.standings(m).rows.map(r => ({ k: r.k, view: M.open(m, r.k).view(0) })), solo = R.pick(rounds, false); assert.deepEqual(R.pick(rounds, false), solo); for (const c of solo) assert.ok(c.pieces.length && (c.kind !== 'miss' || c.word !== c.answer) && (c.kind !== 'quick' || c.by === 0));
+});
+test('键盘细移：连着移同一件只算一步，普通移动各算一步', () => {
+  const g = started(), { id } = g.act(0, { type: 'add', shape: 'rect', x: 3, y: 3 }, 10), at = () => mine(g)[0].x;
+  for (const x of [3.25, 3.5, 3.75]) assert.ok(g.act(0, { type: 'move', id, x, y: 3, fine: true }, 20).ok); assert.equal(at(), 3.75); g.act(0, { type: 'undo' }, 30); assert.equal(at(), 3);
+  g.act(0, { type: 'move', id, x: 3.5, y: 3 }, 40); g.act(0, { type: 'move', id, x: 4, y: 3 }, 50); g.act(0, { type: 'undo' }, 60); assert.equal(at(), 3.5);
 });

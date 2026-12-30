@@ -6,9 +6,9 @@
   const G = root.QH && root.QH.game || require('./game.js');
 
   function createDuo(opts) {
-    const { seed, group, round = 0, pace = 1 } = opts, order = round % 2 ? [1, 0] : [0, 1];
+    const { seed, group, round = 0, pace = 1, cap, words } = opts, order = round % 2 ? [1, 0] : [0, 1];
     const targets = opts.targets || G.shuffled([0, 1, 2, 3, 4, 5], G.rng(seed)).slice(0, 2);
-    const optsOf = seat => ({ seed, group, round, pace, alone: true, targets: [targets[seat]] });
+    const optsOf = seat => ({ seed, group, round, pace, cap, words, alone: true, targets: [targets[seat]] });
     const draws = [0, 1].map(seat => opts.saved ? G.restore(optsOf(seat), opts.saved.draws[seat]) : G.createGame(optsOf(seat)));
     const guesses = [null, null];
     const no = reason => ({ ok: false, reason });
@@ -29,7 +29,7 @@
     function view(seat) {
       const t = turn(), open = t.stage === 'reveal', base = draws[0].view(0), mine = open || t.seat === seat;
       return {
-        ...t, round, pace, groupName: base.groupName, words: base.words,
+        ...t, round, pace, cap: base.cap, groupName: base.groupName, words: base.words,
         target: mine && seat !== undefined && !open ? targets[seat] : null,
         frames: t.stage === 'guess' && mine ? draws[1 - seat].frames(0) : null,
         answers: open ? targets.slice() : null, guesses: open ? guesses.slice() : null,
