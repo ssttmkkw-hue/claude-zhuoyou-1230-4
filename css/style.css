@@ -52,6 +52,12 @@ svg{display:block}
 .result .wide{grid-column:1/-1;color:var(--ink)}
 .reveal button{color:var(--ink)}
 
+/* 双人揭晓：两幅画并排 */
+.pairs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pair{display:grid;grid-template-rows:auto auto 1fr auto;gap:6px;background:var(--paper);border-radius:10px;padding:8px;min-width:0;overflow-wrap:anywhere}
+.pair svg{width:100%}.pair strong{display:block;font-size:20px;line-height:1.25}.pair strong,.pair .call,.pair button{color:var(--ink)}.pair .call{font-size:15px}
+.stakes{margin:0;padding-left:1.2em}
+
 /* 作画过程 */
 .screen{display:grid}
 #filmbox .big{width:min(100%,max(150px,100dvh - 400px),330px)}
@@ -129,7 +135,7 @@ textarea{font:inherit;font-size:17px;color:inherit;width:100%;padding:8px 10px;b
 .sum b{white-space:nowrap;margin-right:8px}
 .board-table{display:grid;gap:6px}
 .row{display:grid;grid-template-columns:1fr repeat(3,52px);align-items:center;gap:4px;width:100%;min-height:44px;padding:0 10px;text-align:left}
-.n2 .row{grid-template-columns:1fr repeat(2,80px)}
+.n1 .row{grid-template-columns:1fr 80px}
 .row>b{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 div.row{border:2px solid transparent}
 .head{min-height:28px}
@@ -190,6 +196,12 @@ div.row{border:2px solid transparent}
 .finish.hold i{transform:scaleX(1);transition:transform .7s linear}
 .pick.hold i{transform:scaleX(1);transition:transform .5s linear}
 
+#used{font-size:.36px;fill:var(--soft);text-anchor:end;pointer-events:none}
+#used.full{fill:#a01818;font-weight:800}
+.ghost{stroke-dasharray:.02 .26;opacity:.75}
+.grip{fill:var(--go);stroke:var(--ink);stroke-width:.06}
+.shapes [data-tool]{touch-action:none}
+
 .tight{display:none}
 /* 练习时突出下一步 */
 .cue,.tools button.cue{background:var(--go);outline:3px dashed var(--ink);outline-offset:-1px}
@@ -212,6 +224,18 @@ div.row{border:2px solid transparent}
   .play .roomy{display:none}.play .tight{display:inline}
   .play .wait{min-height:46px;grid-template-columns:1fr auto;align-items:center;font-size:14px;text-align:left}
   .play .wait .main{min-height:46px}
+}
+
+/* 电脑等宽屏：对手的画放大到左边，画板在右边 */
+@media (min-width:900px) and (min-height:600px){
+  #app:has(.play.solo){max-width:1080px}
+  .play.solo{display:grid;grid-template-columns:min(34vw,44dvh,340px) 1fr;grid-template-rows:auto auto 1fr auto auto;gap:6px 24px}
+  .solo .top{grid-column:1/-1}
+  .solo .rivals{grid-area:2/1/6/2;grid-template-columns:1fr;align-content:center;gap:12px}
+  .solo .rival{flex-direction:column;align-items:stretch;padding:6px}
+  .solo .rival svg{width:min(100%,calc(50dvh - 130px));align-self:center}
+  .solo .rival>span{display:flex;gap:12px;align-items:baseline;justify-content:center}
+  .solo .hint,.solo .boardbox,.solo .tools,.solo .wait{grid-column:2}
 }
 
 /* 暂停遮屏：不透明，盖住词语和画面 */

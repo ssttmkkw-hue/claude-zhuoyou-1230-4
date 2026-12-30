@@ -64,7 +64,7 @@ test('揭晓前视图不含他人词号与暗猜，揭晓后才公开', () => {
   const g = started(); const o = g.view(1).target;
   g.act(1, { type: 'guess', to: 2, word: [0, 1, 2, 3, 4, 5].find(i => i !== o) });
   const v = g.view(0);
-  assert.deepEqual(Object.keys(v).sort(), ['answers', 'boards', 'bonus', 'canUndo', 'cap', 'countdown', 'groupName', 'guesses', 'head', 'limit', 'locked', 'now', 'order', 'phase', 'reasons', 'round', 'score', 'seat', 'seq', 'target', 'timeUp', 'words']);
+  assert.deepEqual(Object.keys(v).sort(), ['answers', 'boards', 'bonus', 'canUndo', 'cap', 'countdown', 'groupName', 'guesses', 'head', 'lag', 'limit', 'locked', 'now', 'order', 'phase', 'reasons', 'round', 'score', 'seat', 'seq', 'styles', 'target', 'timeUp', 'words']);
   assert.equal(v.answers, null); assert.equal(v.score, null); assert.equal(v.reasons, null); assert.deepEqual(v.guesses, {});
   for (const b of v.boards) assert.deepEqual(Object.keys(b).sort(), ['guessed', 'locked', 'pieces']); assert.deepEqual(v.boards.map(b => b.guessed), [[], [2], []], '猜过谁公开，猜了什么不公开');
   g.advanceTo(G.LIMIT); assert.equal(new Set(g.view(0).answers).size, 3);
@@ -463,4 +463,26 @@ test('同题挑战：链接往返后题目和甲乙的词、画都相同；改�
   const r = M.redo(n); assert.equal(r.rival, undefined); assert.equal(r.redo, true); assert.deepEqual(r.groups, n.groups); r.rounds = [M.open(r, 0).save()]; assert.ok(M.valid(r)); assert.equal(M.valid({ ...r, rival: scores }), false);
   assert.equal(M.unpackDare('#w=a'), null); assert.equal(M.unpackDare(''), null); assert.match(M.unpackDare(url.replace('#c=2', '#c=1')).error, /版本/);
   for (const bad of ['#c=', '#c=2', url + '.1', url.slice(0, -3), url.replace('-4', '-5'), url.replace('.24.', '.25.'), '#c=2.zzzzzzz.1.0.0_1_2_3_4.0_0_0_0_0', '#c=2.a.1.0.0_0_2_3_4.0_0_0_0_0', '#c=2.a.1.0.0_1_2_3_99.0_0_0_0_0', '#c=2.a.1.0.0_1_2_3_4.0_0_0_0_<b>']) assert.match(M.unpackDare(bad).error, /不完整/, bad);
+});
+
+test('难度：反应慢的机器只看得到 lag 之前的画，最后 6 秒才看清；对调看不见的内容不改决策，存档能重放', () => {
+  for (const head of [12, 21]) for (const pace of [1, 2]) for (let seed = 0; seed < 15; seed++) {
+    const o = { seed, head, pace }, g = started(o); drawing(g, 0, house, 1000, 500); g.advanceTo(45000 * pace); const v = g.view(0), late = 39000 * pace; assert.equal(v.lag, head * 1000 * pace); assert.ok(v.reasons.length);
+    for (const r of v.reasons) { const seen = g.film(r.to).filter(f => f.t <= (r.t < late ? r.t - v.lag : r.t)); assert.deepEqual(r.why.pieces, seen[seen.length - 1].pieces); assert.ok(r.t >= head * 1000 * pace); }
+    assert.deepEqual(G.restore(o, wire(g.save())).view(0), v);
+  }
+  const m = M.create({ mode: 'solo', seed: 9, head: 21 }); m.rounds = [M.open(m, 0).save()]; assert.ok(M.valid(m)); assert.deepEqual(M.unpackDare(M.packDare(m, [0, 0, 0, 0, 0])).head, 21);
+});
+test('控制点：拖远变大、绕着转就转，一次只算一步；圆不转，线转半圈复原，越界拒收', () => {
+  const p = { id: 1, shape: 'tri', x: 3, y: 3, size: 2, rot: 0 }, at = S.grip(p), c = { x: 3, y: 3 }, far = k => ({ x: c.x + (at.x - c.x) * k, y: c.y + (at.y - c.y) * k }); assert.deepEqual(S.twist(p, at, at), { size: 2, rot: 0 }); assert.deepEqual(S.twist(p, at, far(1.5)), { size: 3, rot: 0 }); assert.equal(S.twist(p, at, far(9)).size, 5); assert.equal(S.twist(p, at, far(.01)).size, 1);
+  const turn = { x: 3 - (at.y - 3), y: 3 + (at.x - 3) }; assert.deepEqual(S.twist(p, at, turn), { size: 2, rot: 90 }); assert.deepEqual(S.twist({ ...p, shape: 'circle' }, at, turn), { size: 2, rot: 0 }); assert.equal(S.twist({ ...p, shape: 'line', rot: 135 }, at, turn).rot, 45);
+  for (const shape of S.SHAPE_IDS) for (const x of [.5, 3, 5.5]) for (const y of [.5, 3, 5.5]) { const q = S.grip(S.clamp({ ...p, shape, x, y })); assert.ok(q.x >= .25 && q.x <= 5.75 && q.y >= .25 && q.y <= 5.75); }
+  const g = started(); g.act(0, { type: 'add', shape: 'tri', x: 3, y: 3 }, 100); assert.ok(g.act(0, { type: 'adjust', id: 1, size: 3.5, rot: 90 }, 200).ok); assert.deepEqual([mine(g)[0].size, mine(g)[0].rot], [3.5, 90]); g.act(0, { type: 'undo' }, 300); assert.deepEqual([mine(g)[0].size, mine(g)[0].rot], [2, 0]);
+  for (const bad of [{ size: 9, rot: 0 }, { size: 2.2, rot: 0 }, { size: 2, rot: 30 }, { size: NaN, rot: 0 }, { size: 2, rot: 0 }]) assert.equal(g.act(0, { type: 'adjust', id: 1, ...bad }, 400).ok, false);
+});
+test('双人：记下看到第几步猜的，没看完就猜中才算，旧存档没有步数也能续', () => {
+  const o = { seed: 3, group: 0 }, d = D.createDuo(o); for (let k = 0; k < 2; k++) { const r = d.recorder(d.turn().seat); r.act(0, { type: 'start' }); for (const x of [1, 3, 5]) r.act(0, { type: 'add', shape: 'arc', x, y: 2 }, x * 100); r.act(0, { type: 'finish' }, 1000); }
+  const own = {}; let t = d.turn(); const other = 1 - t.seat, mineWord = d.view(t.seat).target; const probe = D.createDuo({ ...o, saved: wire(d.save()) }); probe.guess(t.seat, (mineWord + 1) % 6); own[other] = probe.view(other).target;
+  assert.equal(d.guess(t.seat, own[other], 9).ok, false); assert.ok(d.guess(t.seat, own[other], 2).ok); assert.equal(d.view(t.seat).saw, null); assert.ok(d.guess(other, mineWord, 3).ok); const v = d.view(0); assert.deepEqual(v.saw[t.seat], { step: 2, of: 3, early: true }); assert.deepEqual(v.saw[other], { step: 3, of: 3, early: false });
+  assert.deepEqual(D.createDuo({ ...o, saved: wire(d.save()) }).view(0), v); const old = wire(d.save()); delete old.steps; const back = D.createDuo({ ...o, saved: old }).view(0); assert.equal(back.hits, 2); assert.equal(back.saw[0].early, false);
 });

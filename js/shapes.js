@@ -66,7 +66,20 @@
       : (p.shape === 'tri' ? '尖朝' : '拱向') + ['上', '右上', '右', '右下', '下', '左下', '左', '左上'][p.rot / 45] + '的';
     return where + (p.shape === 'tri' || p.shape === 'arc' ? turn + big : big + turn) + name;
   }
-  const api = { tell, GRID, MAX_PIECES, MIN_SIZE, MAX_SIZE, SIZE_STEP, SHAPES, SHAPE_IDS, outline, bbox, clamp, pathOf, hits };
+  /* 选中图元的控制点放在外框哪个角：优先右上，靠边放不下就换别的角。 */
+  function grip(p) {
+    const b = bbox(p), m = 0.35, fit = v => Math.min(GRID - 0.25, Math.max(0.25, v));
+    return [[b.x1 + m, b.y0 - m], [b.x1 + m, b.y1 + m], [b.x0 - m, b.y0 - m], [b.x0 - m, b.y1 + m]]
+      .map(([x, y]) => ({ x: fit(x), y: fit(y), off: Math.abs(x - fit(x)) + Math.abs(y - fit(y)) })).reduce((a, q) => q.off < a.off - 1e-6 ? q : a);
+  }
+  /* 把控制点从 from 拖到 to：离中心越远越大，绕着中心转就跟着转。大小按半格、角度按 45 度取整。 */
+  function twist(p, from, to) {
+    const b = bbox(p), cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, far = q => Math.max(0.2, Math.hypot(q.x - cx, q.y - cy)), turn = q => Math.atan2(q.y - cy, q.x - cx);
+    const size = Math.min(MAX_SIZE, Math.max(MIN_SIZE, Math.round(p.size * far(to) / far(from) / SIZE_STEP) * SIZE_STEP)), full = p.shape === 'line' ? 180 : 360;
+    const rot = p.shape === 'circle' ? p.rot : ((p.rot + Math.round((turn(to) - turn(from)) / Math.PI * 4) * 45) % full + full) % full;
+    return { size, rot };
+  }
+  const api = { grip, twist, tell, GRID, MAX_PIECES, MIN_SIZE, MAX_SIZE, SIZE_STEP, SHAPES, SHAPE_IDS, outline, bbox, clamp, pathOf, hits };
   root.QH = Object.assign(root.QH || {}, { shapes: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

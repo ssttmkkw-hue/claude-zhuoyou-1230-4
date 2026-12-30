@@ -10,7 +10,7 @@
     const targets = opts.targets || G.shuffled([0, 1, 2, 3, 4, 5], G.rng(seed)).slice(0, 2);
     const optsOf = seat => ({ seed, group, round, pace, cap, words, alone: true, targets: [targets[seat]] });
     const draws = [0, 1].map(seat => opts.saved ? G.restore(optsOf(seat), opts.saved.draws[seat]) : G.createGame(optsOf(seat)));
-    const guesses = [null, null];
+    const guesses = [null, null], steps = [null, null]; // steps 为猜的时候回放看到第几步；早先的存档没有
     const no = reason => ({ ok: false, reason });
 
     function turn() {
@@ -18,12 +18,14 @@
       for (const seat of [order[1], order[0]]) if (guesses[seat] === null) return { stage: 'guess', seat };
       return { stage: 'reveal', seat: null };
     }
-    function guess(seat, word) {
+    const length = seat => draws[1 - seat].frames(0).length;
+    function guess(seat, word, step = null) {
       const t = turn();
       if (t.stage !== 'guess' || t.seat !== seat) return no('现在不能猜');
       if (!Number.isInteger(word) || word < 0 || word > 5) return no('没有这个编号');
       if (word === targets[seat]) return no('这是你自己的编号');
-      guesses[seat] = word; return { ok: true };
+      if (step !== null && !(Number.isInteger(step) && step >= 0 && step <= length(seat))) return no('没有这一步');
+      guesses[seat] = word; steps[seat] = step; return { ok: true };
     }
     /* 某一席能看到的内容。没轮到时只有公开信息；轮到猜时才给对方的回放。 */
     function view(seat) {
@@ -33,19 +35,20 @@
         target: mine && seat !== undefined && !open ? targets[seat] : null,
         frames: t.stage === 'guess' && mine ? draws[1 - seat].frames(0) : null,
         answers: open ? targets.slice() : null, guesses: open ? guesses.slice() : null,
+        saw: open ? steps.map((step, i) => ({ step, of: length(i), early: step !== null && step < length(i) && guesses[i] === targets[1 - i] })) : null, // early 为没看完回放就猜中
         boards: open ? draws.map(d => d.view(0).boards[0].pieces) : null,
         hits: open ? guesses.filter((w, i) => w === targets[1 - i]).length : null
       };
     }
     if (draws.includes(null)) return null;
     for (const seat of opts.saved ? [order[1], order[0]] : []) {
-      const w = opts.saved.guesses[seat]; if (w !== null && !guess(seat, w).ok) return null;
+      const w = opts.saved.guesses[seat]; if (w !== null && !guess(seat, w, opts.saved.steps ? opts.saved.steps[seat] : null).ok) return null;
     }
     return {
       turn, guess, view, round, get phase() { return turn().stage; },
       recorder: seat => { const t = turn(); return t.stage === 'draw' && t.seat === seat ? draws[seat] : null; },
       film: seat => turn().stage === 'reveal' ? draws[seat].film(0) : null,
-      save: () => ({ draws: draws.map(d => d.save()), guesses: guesses.slice() })
+      save: () => ({ draws: draws.map(d => d.save()), guesses: guesses.slice(), steps: steps.slice() })
     };
   }
   const api = { createDuo };

@@ -7,7 +7,13 @@
   const W = root.QH && root.QH.words || require('./words.js');
   const C = root.QH && root.QH.score || require('./score.js');
   const AI = root.QH && root.QH.ai || require('./ai.js');
-  const LIMIT = 45000, COUNTDOWN = 3000, DRAW_EVERY = 4000, SCAN_EVERY = 3000, HEADS = [0, 24, 33], OWN = '自己出的词';
+  const LIMIT = 45000, COUNTDOWN = 3000, DRAW_EVERY = 4000, SCAN_EVERY = 3000, OWN = '自己出的词';
+
+  /* 难度。键是机器从第几秒起看图（存档和链接里的 head）。0 为挑战；24、33 是早先的让时难度，只为旧存档保留。
+     lag 为反应慢几秒：看到的是那么久以前的画，最后 6 秒才看清当前的画；draw 为几秒落一笔；styles 为甲乙出手的门槛，越低越急、越容易看走眼。
+     参数由模拟定出，见 docs/进度.md 第 11 轮。改动已有的键会让旧存档重放出不同结果，要调就换个新键。 */
+  const MOODS = { 0: {}, 24: {}, 33: {}, 12: { lag: 12, draw: 4.5, styles: { 1: { min: 0.5, lead: 0.08 } } }, 21: { lag: 21, draw: 5, styles: { 1: { min: 0.4, lead: 0.03 }, 2: { min: 0.8, lead: 0.3 } } } };
+  const HEADS = Object.keys(MOODS).map(Number);
 
   function rng(seed) { // mulberry32
     let a = seed >>> 0;
@@ -30,7 +36,7 @@
      opts.cap 为每幅最多几件；opts.words 为玩家自己写的六个词，没有画法，所以只能用于没有机器的双人局。 */
   function createGame(opts) {
     const SEATS = opts.alone ? [0] : [0, 1, 2], pace = opts.pace || 1;
-    const cap = opts.cap || S.MAX_PIECES, limit = LIMIT * pace, countdown = COUNTDOWN * pace, drawEvery = DRAW_EVERY * pace, scanEvery = SCAN_EVERY * pace, head = (opts.head || 0) * 1000 * pace;
+    const cap = opts.cap || S.MAX_PIECES, limit = LIMIT * pace, countdown = COUNTDOWN * pace, mood = opts.mood || MOODS[opts.head || 0] || {}, drawEvery = (mood.draw ? mood.draw * 1000 : DRAW_EVERY) * pace, lag = (mood.lag || 0) * 1000 * pace, scanEvery = SCAN_EVERY * pace, head = (opts.head || 0) * 1000 * pace;
     const seed = opts.seed >>> 0, rand = rng(seed);
     const group = opts.words ? { name: OWN, words: opts.words.map(name => ({ name, protos: [] })) } : W.GROUPS[opts.group === undefined ? Math.floor(rand() * W.GROUPS.length) : opts.group];
     const dealt = shuffled([0, 1, 2, 3, 4, 5], rand).slice(0, 3), targets = opts.targets || dealt; // 指定词号只用于固定局面
@@ -115,6 +121,11 @@
           if (size < S.MIN_SIZE) return no('已经最小');
           if (size > S.MAX_SIZE) return no('已经最大');
           next[i] = S.clamp(Object.assign({}, cur, { size }));
+        } else if (a.type === 'adjust') { // 拖控制点：大小和角度一次改好，只算一步
+          if (!(a.size >= S.MIN_SIZE && a.size <= S.MAX_SIZE) || a.size % S.SIZE_STEP || !Number.isInteger(a.rot / 45) || a.rot < 0) return no('不认识的操作');
+          const rot = cur.shape === 'circle' ? cur.rot : a.rot % (cur.shape === 'line' ? 180 : 360);
+          if (a.size === cur.size && rot === cur.rot) return no('大小和角度都没变');
+          next[i] = S.clamp(Object.assign({}, cur, { size: a.size, rot }));
         } else return no('不认识的操作');
       }
       if (a.type === 'add') me.nextId++;
@@ -131,9 +142,14 @@
       const [shape, x, y, size, rot] = plans[seat].shift();
       act(seat, { type: 'add', shape, x, y, size, rot });
     }
-    /* 机器看图猜词，只交给它本席的视图。 */
+    const styleOf = seat => mood.styles && mood.styles[seat] || AI.STYLES[seat] || AI.STYLES[1];
+    /* 某席在时刻 t 的画面。 */
+    function seenAt(seat, t) { const me = seats[seat]; let i = me.times.length - 1; while (i >= 0 && me.times[i] > t) i--; return i < 0 ? [] : JSON.parse(JSON.stringify(me.frames[i])); }
+    /* 机器看图猜词，只交给它本席的视图；反应慢时，视图里的画换成 lag 之前的样子。 */
     function machineScan(seat) {
-      for (const g of AI.decide(view(seat), AI.STYLES[seat] || AI.STYLES[1])) act(seat, { type: 'guess', ...g });
+      const v = view(seat);
+      if (lag && now < limit * (1 - AI.LATE_SHARE)) v.boards.forEach((b, i) => { if (i !== seat) b.pieces = seenAt(i, now - lag); });
+      for (const g of AI.decide(v, styleOf(seat))) act(seat, { type: 'guess', ...g });
     }
     const machineDone = seat => !seats[seat].locked && !plans[seat].length && Object.keys(seats[seat].guesses).length === 2;
     function advanceTo(t) {
@@ -154,7 +170,7 @@
     function view(seat) {
       const open = phase === 'reveal';
       return JSON.parse(JSON.stringify({
-        phase, seq, seat, round, order, now, limit, countdown, head, cap, groupName: group.name, words: group.words.map(w => w.name),
+        phase, seq, seat, round, order, now, limit, countdown, head, lag, styles: machines.map(i => ({ seat: i, ...styleOf(i) })), cap, groupName: group.name, words: group.words.map(w => w.name),
         target: seats[seat].target, guesses: seats[seat].guesses, locked: seats[seat].locked,
         canUndo: seats[seat].history.length > 0,
         boards: seats.map(s => ({ pieces: s.pieces, locked: s.locked, guessed: Object.keys(s.guesses).map(Number) })), // 猜过谁是公开的，猜了什么不公开
@@ -178,7 +194,7 @@
     g.advanceTo(saved.t);
     return g;
   }
-  const api = { createGame, restore, shuffled, rng, LIMIT, COUNTDOWN, DRAW_EVERY, SCAN_EVERY, HEADS, OWN };
+  const api = { createGame, restore, shuffled, rng, MOODS, LIMIT, COUNTDOWN, DRAW_EVERY, SCAN_EVERY, HEADS, OWN };
   root.QH = Object.assign(root.QH || {}, { game: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

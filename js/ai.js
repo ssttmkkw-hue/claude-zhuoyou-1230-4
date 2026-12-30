@@ -111,7 +111,7 @@
     }
     return out;
   }
-  const api = { STYLES, features, compare, rank, decide, toPieces };
+  const api = { STYLES, LATE_SHARE, features, compare, rank, decide, toPieces };
   root.QH = Object.assign(root.QH || {}, { ai: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
