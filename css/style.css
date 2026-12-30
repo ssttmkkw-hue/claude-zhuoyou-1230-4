@@ -374,3 +374,6 @@ dialog::backdrop{background:#17263aa6}
 .leaf{width:100%;text-align:left;border-color:var(--rule);font-weight:400;flex:none}.leaf>span{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}.leaf b{font-size:18px}.leaf small{font-size:14px;color:var(--soft)}
 [data-recall] .pick[aria-disabled=true]:not(.right):not(.wrong){opacity:.5}[data-recall] #ask{font-size:17px;color:var(--ink)}
 [data-recall] .picks{grid-template-columns:1fr 1fr}[data-recall] .veil{font-size:72px}
+.fame{display:grid;gap:2px;min-width:0;padding:6px 0;overflow-wrap:anywhere}.fame small{font-size:14px;color:var(--soft)}
+.kind{display:grid;gap:6px}.kind header{display:flex;justify-content:space-between;align-items:center;gap:8px}.kind h3{margin:0;font-size:20px;overflow-wrap:anywhere}.kind header button{flex:none}
+.crew li>b{flex:none}.crew li>span{text-align:right}

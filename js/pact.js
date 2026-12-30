@@ -25,7 +25,7 @@
   }
   const put = (list, r) => list.some(x => x.id === r.id) ? list : [...list, r].slice(-MAX); // 刷新后再记一次，还是同一页
   const star = (list, id, s) => list.map(r => r.id === id ? { ...r, s } : r);
-  const merge = (a, b) => { const more = b.filter(r => !a.some(x => x.id === r.id)); return { list: [...a, ...more].sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : 0).slice(-MAX), n: more.length }; };
+  const merge = (a, b, max = MAX) => { const more = b.filter(r => !a.some(x => x.id === r.id)); return { list: [...a, ...more].sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : 0).slice(-max), n: more.length }; };
 
   const hits = r => r.w.filter((w, i) => r.a[i] === w).length;
   /* 按猜的先后排出是第几幅：第一轮后画的人先猜，以后每轮对调。 */
@@ -76,7 +76,7 @@
     for (let k = 0; k < N && out.length < ASK; k++) for (const d of decks) if (d[k] && out.length < ASK) out.push(d[k]);
     return out.map(({ r, pics, i }) => ({ ...make(r, pics, i, 'old', wordsFor(r, i, rnd), r.w[i], rnd, `${r.n[i % 2]}画的，这是什么？`, pics[i]), d: r.d }));
   }
-  const api = { MAX, of, tidy, put, star, merge, art, hits, run, crews, stats, news, quiz, revisit, tellOf };
+  const api = { MAX, mark, isWord, crewOf, of, tidy, put, star, merge, art, hits, run, crews, stats, news, quiz, revisit, tellOf };
   root.QH = Object.assign(root.QH || {}, { pact: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
