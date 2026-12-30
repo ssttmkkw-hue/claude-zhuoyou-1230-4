@@ -404,3 +404,12 @@ dialog::backdrop{background:#17263aa6}
 .typing>.foot{margin:0;padding:0}
 /* 撞脸词：样图里最能分清的一笔 */
 .key .ink{stroke:#d9480f}.key .fill{fill:#d9480f2e}.look.on figcaption{font-weight:700}
+
+/* 只添一笔：底图用灰色，新添的一笔最醒目 */
+.tiles #stroke{grid-column:1/-1}
+.under .ink{stroke:#7c8a99}.under .fill{fill:#7c8a9914}.older{opacity:.5}
+.jury .wide{grid-column:1/-1}.jury .wide i{font-style:normal;font-weight:400}.jury .wide small{font-size:13px;color:var(--soft)}@media (min-height:760px){.jury .wide small{font-size:16px}}.jury .who{font-size:26px;text-align:center}.jury .c0 .who{color:var(--s0)}.jury .c1 .who{color:var(--s1)}
+.guess[data-stroke] .big{width:min(100%,max(150px,100dvh - 400px),380px)}
+.six{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+@media (max-height:567px){.guess[data-stroke] .big{width:min(100%,max(120px,100dvh - 338px))}}
+@media (min-width:900px) and (min-height:600px){.guess[data-stroke]>.big{grid-area:3/1/7/2;width:min(100%,calc(100dvh - 130px))}.guess[data-stroke]>:is(#tip,.picks,button){grid-column:2;align-self:start}}

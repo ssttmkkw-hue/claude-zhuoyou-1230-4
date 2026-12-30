@@ -119,7 +119,7 @@
     }
     return out;
   }
-  const api = { STYLES, LATE_SHARE, book, features, compare, rank, both, decide, toPieces };
+  const api = { STYLES, LATE_SHARE, kin, book, features, compare, rank, both, decide, toPieces };
   root.QH = Object.assign(root.QH || {}, { ai: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
