@@ -11,7 +11,7 @@
 
   /* 难度。键是机器从第几秒起看图（存档和链接里的 head）。0 为挑战；24、33 是早先的让时难度，只为旧存档保留。
      lag 为反应慢几秒：看到的是那么久以前的画，最后 6 秒才看清当前的画；draw 为几秒落一笔；styles 为甲乙出手的门槛，越低越急、越容易看走眼。
-     参数由模拟定出，见 docs/进度.md 第 11 轮。改动已有的键会让旧存档重放出不同结果，要调就换个新键。 */
+     参数由模拟定出，见 docs/进度.md 第 12 轮。改动已有的键会让旧存档重放出不同结果，要调就换个新键。 */
   const MOODS = { 0: {}, 24: {}, 33: {}, 12: { lag: 12, draw: 4.5, styles: { 1: { min: 0.5, lead: 0.08 } } }, 21: { lag: 21, draw: 5, styles: { 1: { min: 0.4, lead: 0.03 }, 2: { min: 0.8, lead: 0.3 } } } };
   const HEADS = Object.keys(MOODS).map(Number);
 
@@ -38,7 +38,7 @@
     const SEATS = opts.alone ? [0] : [0, 1, 2], pace = opts.pace || 1;
     const cap = opts.cap || S.MAX_PIECES, limit = LIMIT * pace, countdown = COUNTDOWN * pace, mood = opts.mood || MOODS[opts.head || 0] || {}, drawEvery = (mood.draw ? mood.draw * 1000 : DRAW_EVERY) * pace, lag = (mood.lag || 0) * 1000 * pace, scanEvery = SCAN_EVERY * pace, head = (opts.head || 0) * 1000 * pace;
     const seed = opts.seed >>> 0, rand = rng(seed);
-    const group = opts.words ? { name: OWN, words: opts.words.map(name => ({ name, protos: [] })) } : W.GROUPS[opts.group === undefined ? Math.floor(rand() * W.GROUPS.length) : opts.group];
+    const group = opts.words ? { name: opts.title || OWN, words: opts.words.map(name => ({ name, protos: [] })) } : W.GROUPS[opts.group === undefined ? Math.floor(rand() * W.GROUPS.length) : opts.group];
     const dealt = shuffled([0, 1, 2, 3, 4, 5], rand).slice(0, 3), targets = opts.targets || dealt; // 指定词号只用于固定局面
     const round = opts.round || 0, order = SEATS.map(i => (i + round) % SEATS.length); // 同刻裁决顺序，每轮轮转
     const machines = opts.alone ? [] : opts.machines || [1, 2];

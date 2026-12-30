@@ -6,6 +6,7 @@
   const D = root.QH && root.QH.duo || require('./duo.js');
   const P = root.QH && root.QH.party || require('./party.js');
   const W = root.QH && root.QH.words || require('./words.js');
+  const S = root.QH && root.QH.shapes || require('./shapes.js');
   const LEAST = 8; // 早先只有八组题，那时存下的长局会重复用词组，仍要认
   const ROUNDS = 5, VERSION = 2, KEY = 'quhua.match';
 
@@ -29,23 +30,41 @@
     try { return parseBank(decodeURIComponent(hash.slice(3))); } catch { return { words: [], error: '链接不完整' }; }
   }
 
-  /* 同题挑战：把一局单人的题目、难度和各轮得分变成链接。改了规则或识图（VERSION 变了）的旧链接不能比，会报错。
-     格式为 #c=版本.种子.快慢.让时.词组.得分，后两段各五个数，用下划线隔开。得分是对方浏览器自己写的，只图好玩，不能防改。 */
-  const packDare = (m, scores) => '#c=' + [VERSION, m.seed.toString(36), m.pace, m.head || 0, m.groups.join('_'), scores.join('_')].join('.');
-  const fair = list => Array.isArray(list) && list.length === ROUNDS && list.every(x => Number.isInteger(x) && x >= -4 && x <= 5); // 一轮最少 −4，最多 +5
+  /* 是不是自带的脑洞词。 */
+  const isWild = bank => !!bank && bank.join(' ') === W.WILD.join(' ');
+
+  /* 把几幅画压成一段短文字，放进挑战链接。每件七个字：形状、横、纵（二十分之一格）、大小、角度；画与画之间用下划线，没落笔的记作 0（链接若以下划线收尾，有的聊天软件会截掉）。 */
+  const packPics = pics => pics.map(ps => ps.map(p => S.SHAPE_IDS.indexOf(p.shape) + [p.x, p.y].map(v => Math.round(v * 20).toString(36).padStart(2, '0')).join('') + (p.size * 2).toString(36) + p.rot / 45).join('') || '0').join('_');
+  /* 读回 n 幅画，有一处不对就返回 null。 */
+  function unpackPics(text, n, cap = S.MAX_PIECES) {
+    const parts = String(text).split('_').map(s => s === '0' ? '' : s || '?'); if (parts.length !== n || !parts.every(s => /^([0-4][0-9a-z]{5}[0-7])*$/.test(s) && s.length <= cap * 7)) return null;
+    const pics = parts.map(s => (s.match(/.{7}/g) || []).map((c, i) => ({ id: i + 1, shape: S.SHAPE_IDS[c[0]], x: parseInt(c.slice(1, 3), 36) / 20, y: parseInt(c.slice(3, 5), 36) / 20, size: parseInt(c[5], 36) / 2, rot: c[6] * 45 })));
+    return pics.flat().every(p => p.x <= S.GRID && p.y <= S.GRID && p.size >= S.MIN_SIZE && p.size <= S.MAX_SIZE) ? pics.map(ps => ps.map(S.clamp)) : null;
+  }
+  const picsOf = m => m.mode === 'duo' ? ROUNDS * 2 : ROUNDS; // 链接里带几幅画：单人每轮一幅，双人每轮两幅
+
+  /* 同题挑战：把一局的题目、设置、各轮得分和画变成链接。改了规则或识图（VERSION 变了）的旧链接不能比，会报错。
+     单人为 #c=版本.种子.快慢.难度.词组.得分.画，双人为 #d=，第四段改成每幅限几件（不限为 0）。最后一段可以没有，早先的链接就不带画。
+     得分是对方浏览器自己写的，只图好玩，不能防改。 */
+  const packDare = (m, scores, pics) => (m.mode === 'duo' ? '#d=' : '#c=') + [VERSION, m.seed.toString(36), m.pace, (m.mode === 'duo' ? m.cap : m.head) || 0, m.groups.join('_'), scores.join('_'), ...pics ? [packPics(pics)] : []].join('.');
+  const fair = (list, mode) => Array.isArray(list) && list.length === ROUNDS && list.every(x => Number.isInteger(x) && (mode === 'duo' ? x >= 0 && x <= 2 : x >= -4 && x <= 5)); // 单人一轮最少 −4，最多 +5；双人是猜中几次
   function unpackDare(hash) {
-    if (!/^#c=/.test(hash)) return null;
+    if (!/^#[cd]=/.test(hash)) return null;
+    const mode = hash[1] === 'd' ? 'duo' : 'solo';
     const p = hash.slice(3).split('.'), ints = s => s.split('_').map(x => /^-?\d{1,3}$/.test(x) ? +x : NaN);
     if (/^\d+$/.test(p[0]) && +p[0] !== VERSION) return { error: '两边的游戏版本不同，请都刷新一下再发' };
-    if (p.length !== 6 || !/^[0-9a-z]{1,7}$/.test(p[1])) return { error: '链接不完整' };
-    const seed = parseInt(p[1], 36), pace = +p[2], head = +p[3], groups = ints(p[4]), scores = ints(p[5]);
-    if (seed > 4294967295 || ![1, 2].includes(pace) || !G.HEADS.includes(head) || groups.length !== ROUNDS || new Set(groups).size !== ROUNDS || !groups.every(i => W.GROUPS[i]) || !fair(scores)) return { error: '链接不完整' };
-    return { seed, pace, head, groups, scores, error: '' };
+    if (![6, 7].includes(p.length) || !/^[0-9a-z]{1,7}$/.test(p[1])) return { error: '链接不完整' };
+    const seed = parseInt(p[1], 36), pace = +p[2], knob = +p[3], groups = ints(p[4]), scores = ints(p[5]);
+    if (seed > 4294967295 || ![1, 2].includes(pace) || !/^\d+$/.test(p[3]) || !(mode === 'duo' ? [0, FEW] : G.HEADS).includes(knob) || groups.length !== ROUNDS || new Set(groups).size !== ROUNDS || !groups.every(i => W.GROUPS[i]) || !fair(scores, mode)) return { error: '链接不完整' };
+    const head = mode === 'duo' ? 0 : knob, cap = mode === 'duo' && knob || undefined; if (p.length === 7 && !unpackPics(p[6], picsOf({ mode }), cap)) return { error: '链接不完整' };
+    return { mode, seed, pace, head, ...cap && { cap }, groups, scores, ...p.length === 7 && { pics: p[6] }, error: '' };
   }
-  /* 应战：题目、难度都照对方的来，rival 记下对方各轮的得分。 */
-  const accept = d => ({ v: VERSION, mode: 'solo', seed: d.seed, pace: d.pace, head: d.head, groups: d.groups.slice(), rounds: [], rival: d.scores.slice() });
+  /* 应战：题目、设置都照对方的来，rival 记下对方各轮的得分，pics 是对方的画（压缩后的文字），揭晓后才拿出来比。 */
+  const accept = d => ({ v: VERSION, mode: d.mode, seed: d.seed, pace: d.pace, head: d.head, ...d.cap && { cap: d.cap }, groups: d.groups.slice(), rounds: [], rival: d.scores.slice(), ...d.pics !== undefined && { pics: d.pics } });
+  /* 朋友第 k 轮的画，按席位排；没有就返回 null。 */
+  const theirs = (m, k) => { if (m.pics === undefined) return null; const n = picsOf(m) / ROUNDS; return unpackPics(m.pics, picsOf(m), m.cap).slice(k * n, k * n + n); };
   /* 同一批题重玩：已经看过答案，所以记上 redo，不再和朋友比，也不算最好成绩。 */
-  const redo = m => { const { rival, ...rest } = m; return { ...rest, rounds: [], redo: true }; };
+  const redo = m => { const { rival, pics, ...rest } = m; return { ...rest, rounds: [], redo: true }; };
 
   /* 把玩家写的一段文字拆成词。空格、换行、逗号、顿号、分号都算分隔，重复的只留一个。error 为空才能用。 */
   function parseBank(text) {
@@ -83,7 +102,7 @@
   function optsOf(m, k) {
     let seed = m.seed; const r = G.rng(m.seed);
     for (let i = 0; i < k; i++) seed = Math.floor(r() * 4294967296);
-    return { seed, group: m.groups[k], round: k, pace: m.pace, head: m.head || 0, ...m.cap && { cap: m.cap }, ...m.mode === 'party' && { people: m.names.length, targets: [partyTarget(m, k)] }, ...m.bank && hands(m)[k] }; // 旧档没有 head，按不让时算
+    return { seed, group: m.groups[k], round: k, pace: m.pace, head: m.head || 0, ...m.cap && { cap: m.cap }, ...m.mode === 'party' && { people: m.names.length, targets: [partyTarget(m, k)] }, ...m.bank && hands(m)[k], ...isWild(m.bank) && { title: '脑洞词' } }; // 旧档没有 head，按不让时算
   }
   /* 打开第 k 轮：有存档就重放，否则新开。重放不通过返回 null。 */
   function open(m, k) {
@@ -114,7 +133,8 @@
         if (!Array.isArray(m.names) || m.names.length < CROWD.min || m.names.length > CROWD.max || ![1, 2].includes(m.laps) || m.cap !== undefined || m.head) return false;
         const p = parseNames(m.names); if (p.error || p.names.some((s, i) => s !== m.names[i])) return false;
       } else if (m.names !== undefined || m.laps !== undefined) return false;
-      if (m.rival !== undefined && (m.mode !== 'solo' || m.redo || !fair(m.rival)) || m.redo !== undefined && m.redo !== true) return false;
+      if (m.rival !== undefined && (m.mode === 'party' || m.bank || m.redo || !fair(m.rival, m.mode)) || m.redo !== undefined && m.redo !== true) return false;
+      if (m.pics !== undefined && (!m.rival || !unpackPics(m.pics, picsOf(m), m.cap))) return false;
       const n = total(m);
       if (m.groups.length !== n || new Set(m.groups).size < Math.min(n, LEAST) || !m.groups.every(i => W.GROUPS[i])) return false;
       if ((m.cap || m.bank) && m.mode === 'solo' || m.cap !== undefined && m.cap !== FEW) return false;
@@ -148,7 +168,7 @@
       }
     };
   }
-  const api = { FEW, BANK, CROWD, NICK, total, parseNames, packBank, unpackBank, packDare, unpackDare, accept, redo, parseBank, hands, bond, ROUNDS, KEY, create, optsOf, open, standings, valid, createStore };
+  const api = { FEW, BANK, CROWD, NICK, total, parseNames, packBank, unpackBank, isWild, theirs, packDare, unpackDare, accept, redo, parseBank, hands, bond, ROUNDS, KEY, create, optsOf, open, standings, valid, createStore };
   root.QH = Object.assign(root.QH || {}, { match: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

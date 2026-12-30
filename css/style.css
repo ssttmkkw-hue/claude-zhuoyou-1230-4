@@ -58,6 +58,11 @@ svg{display:block}
 .pair svg{width:100%}.pair strong{display:block;font-size:20px;line-height:1.25}.pair strong,.pair .call,.pair button{color:var(--ink)}.pair .call{font-size:15px}
 .stakes{margin:0;padding-left:1.2em}
 
+/* 同词不同画 */
+.twins{display:grid;gap:8px}
+.twin{margin:0;display:grid;grid-template-columns:3.6em 1fr 1fr;gap:8px;align-items:center;background:var(--paper);border-radius:10px;padding:6px 8px}
+.twin figcaption{font-size:18px;font-weight:700;overflow-wrap:anywhere}.twin div{min-width:0;text-align:center;font-size:14px}.twin svg{width:min(100%,130px);margin:0 auto}
+
 /* 作画过程 */
 .screen{display:grid}
 #filmbox .big{width:min(100%,max(150px,100dvh - 400px),330px)}

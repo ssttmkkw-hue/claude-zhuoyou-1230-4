@@ -6,9 +6,9 @@
   const G = root.QH && root.QH.game || require('./game.js');
 
   function createDuo(opts) {
-    const { seed, group, round = 0, pace = 1, cap, words } = opts, order = round % 2 ? [1, 0] : [0, 1];
+    const { seed, group, round = 0, pace = 1, cap, words, title } = opts, order = round % 2 ? [1, 0] : [0, 1];
     const targets = opts.targets || G.shuffled([0, 1, 2, 3, 4, 5], G.rng(seed)).slice(0, 2);
-    const optsOf = seat => ({ seed, group, round, pace, cap, words, alone: true, targets: [targets[seat]] });
+    const optsOf = seat => ({ seed, group, round, pace, cap, words, title, alone: true, targets: [targets[seat]] });
     const draws = [0, 1].map(seat => opts.saved ? G.restore(optsOf(seat), opts.saved.draws[seat]) : G.createGame(optsOf(seat)));
     const guesses = [null, null], steps = [null, null]; // steps 为猜的时候回放看到第几步；早先的存档没有
     const no = reason => ({ ok: false, reason });

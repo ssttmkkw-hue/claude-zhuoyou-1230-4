@@ -486,3 +486,20 @@ test('双人：记下看到第几步猜的，没看完就猜中才算，旧存�
   assert.equal(d.guess(t.seat, own[other], 9).ok, false); assert.ok(d.guess(t.seat, own[other], 2).ok); assert.equal(d.view(t.seat).saw, null); assert.ok(d.guess(other, mineWord, 3).ok); const v = d.view(0); assert.deepEqual(v.saw[t.seat], { step: 2, of: 3, early: true }); assert.deepEqual(v.saw[other], { step: 3, of: 3, early: false });
   assert.deepEqual(D.createDuo({ ...o, saved: wire(d.save()) }).view(0), v); const old = wire(d.save()); delete old.steps; const back = D.createDuo({ ...o, saved: old }).view(0); assert.equal(back.hits, 2); assert.equal(back.saw[0].early, false);
 });
+test('挑战链接带画：画原样往返，揭晓后按席位取；双人也能挑战；旧链接照认，坏的报错', () => {
+  const wild = [], r = G.rng(5); for (let i = 0; i < 10; i++) wild.push(Array.from({ length: i % 4 }, (_, k) => S.clamp({ id: k + 1, shape: S.SHAPE_IDS[Math.floor(r() * 5)], x: Math.round(r() * 24) / 4, y: Math.round(r() * 24) / 4, size: 1 + Math.floor(r() * 9) / 2, rot: 45 * Math.floor(r() * 8) })));
+  const near = (a, b) => { assert.equal(a.length, b.length); a.forEach((p, i) => { const q = b[i]; assert.deepEqual([p.shape, p.size, p.rot], [q.shape, q.size, q.rot]); assert.ok(Math.abs(p.x - q.x) < .03 && Math.abs(p.y - q.y) < .03); }); };
+  const solo = M.create({ mode: 'solo', seed: 77, head: 12 }), url = M.packDare(solo, [1, 2, 3, 4, 5], wild.slice(0, 5)), n = M.accept(M.unpackDare(url)); for (let k = 0; k < 5; k++) { assert.equal(M.theirs(n, k).length, 1); near(M.theirs(n, k)[0], wild[k]); }
+  assert.equal(M.theirs(solo, 0), null); assert.equal(M.theirs(M.accept(M.unpackDare(M.packDare(solo, [1, 2, 3, 4, 5]))), 0), null, '早先不带画的链接'); assert.equal(M.redo(n).pics, undefined);
+  n.rounds = [M.open(n, 0).save()]; assert.ok(M.valid(wire(n))); assert.equal(M.valid({ ...n, pics: 'x' }), false); assert.equal(M.valid({ ...n, rival: undefined }), false); assert.ok(!JSON.stringify(M.open(n, 0).view(0)).includes('pics'), '机器和界面视图里没有朋友的画');
+  const duo = M.create({ mode: 'duo', seed: 78, pace: 2, cap: 3 }), link = M.packDare(duo, [0, 1, 2, 2, 1], wild), d = M.unpackDare(link), q = M.accept(d); assert.equal(d.error, ''); assert.deepEqual([q.mode, q.cap, q.pace, q.groups, q.seed], ['duo', 3, 2, duo.groups, 78]); near(M.theirs(q, 1)[1], wild[3]); assert.equal(M.theirs(q, 4).length, 2);
+  for (let k = 0; k < 5; k++) { const seat = M.open(duo, k).turn().seat; assert.equal(M.open(q, k).turn().seat, seat); assert.equal(M.open(q, k).view(seat).target, M.open(duo, k).view(seat).target); } q.rounds = [M.open(q, 0).save()]; assert.ok(M.valid(wire(q))); assert.equal(M.valid({ ...q, rival: [3, 0, 0, 0, 0] }), false);
+  const over = M.packDare(duo, [0, 0, 0, 0, 0], [Array(4).fill(S.clamp({ shape: 'circle', x: 3, y: 3, size: 1, rot: 0 })), ...wild.slice(1)]); for (const bad of [link.slice(0, -1), link + '_', link.replace('#d', '#c'), url.replace('#c', '#d'), over, link.replace('.3.', '.4.'), M.packDare(duo, [0, 0, 0, 0, 3]), url + '.1', link.replace(/_[^_]*$/, '_0zzzz20')]) assert.match(M.unpackDare(bad).error, /不完整/, bad);
+  assert.match(M.packDare(solo, [0, 0, 0, 0, 0], [[], [], [], [], []]), /\.0_0_0_0_0$/, '不以下划线收尾');
+  const full = M.packDare(M.create({ mode: 'duo', seed: 4294967295 }), [2, 2, 2, 2, 2], Array(10).fill(Array(8).fill({ shape: 'arc', x: 3, y: 3, size: 2, rot: 45 }))); assert.ok(full.length < 650, '画满的双人链接也不太长：' + full.length);
+});
+test('脑洞词：能凑成双人和聚会整局，词不重复、都合规，认得出是自带的', () => {
+  assert.equal(M.parseBank(W.WILD.join(' ')).error, ''); assert.equal(new Set(W.WILD).size, W.WILD.length); assert.ok(M.isWild(W.WILD.slice())); assert.equal(M.isWild(undefined), false); assert.equal(M.isWild(W.WILD.slice(1)), false);
+  const m = partyMatch(6, { laps: 2, bank: W.WILD.slice() }), drawn = []; for (let k = 0; k < 12; k++) { const g = partyAt(m, k); assert.equal(g.view().groupName, '脑洞词'); drawn.push(g.view().words[g.secret()]); } assert.equal(new Set(drawn).size, 12);
+  const d = M.create({ mode: 'duo', seed: 3, bank: W.WILD.slice() }); assert.equal(M.open(d, 0).view(0).groupName, '脑洞词'); d.rounds = [M.open(d, 0).save()]; assert.ok(M.valid(wire(d))); assert.equal(M.valid({ ...d, rival: [0, 0, 0, 0, 0] }), false);
+});
