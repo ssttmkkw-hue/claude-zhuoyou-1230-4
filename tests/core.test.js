@@ -700,11 +700,11 @@ test('备份：原样带走、只增不减、坏的丢开；同一份合两次�
   const r = P18.read('看这个 ' + P18.pack(more, '20261231') + ' 完'); assert.deepEqual([r.error, r.day], ['', '20261231']); assert.deepEqual(r.data, P18.clean(more));
   const { data, news } = P18.merge(mine, r.data); assert.deepEqual(data.album, [at(0, 1), at(1, 1, 1), at(2, 0)]); assert.deepEqual(data.daily.days, { 20261229: 1, 20261230: s1, 20261231: s2 }); assert.deepEqual(data.daily.late, {}); assert.ok(Y18.gameOf(data.daily, '20261230'));
   assert.deepEqual([data.best['0x1'].score, data.best['12x1'].score, data.best['21x2k'].score], [6, 8, -3]); assert.deepEqual(data.book, [lesson(4, 0), lesson(3, 0), lesson(3, 1)]); assert.deepEqual([data.bank, data.names[0]], ['一 二', '小明']); assert.ok(data.match);
-  assert.deepEqual(news, { album: 1, better: 1, best: 2, book: 1, days: 2, games: 2, bank: 1, names: 1, match: 1, dash: 0, golf: 0, golfhard: 0, mates: 0, crowds: 0, tales: 0, pair: 0 }); assert.equal(P18.tell(news).length, 8); assert.deepEqual(P18.tell(P18.merge(data, more).news), []); assert.deepEqual(P18.merge(data, more).data, data);
+  assert.deepEqual(news, { album: 1, better: 1, best: 2, book: 1, days: 2, games: 2, bank: 1, names: 1, match: 1, dash: 0, golf: 0, golfhard: 0, morph: 0, mates: 0, crowds: 0, tales: 0, pair: 0 }); assert.equal(P18.tell(news).length, 8); assert.deepEqual(P18.tell(P18.merge(data, more).news), []); assert.deepEqual(P18.merge(data, more).data, data);
   const brief = P18.read(P18.pack(more, '20261231', true)).data; assert.deepEqual(brief.daily.games, {}); const later = P18.merge(P18.merge(mine, brief).data, more); assert.ok(Y18.gameOf(later.data.daily, '20261231'), '先合文字版，再合文件能补回画'); assert.match(P18.tell(later.news).join(), /补回 2 天的画/);
   const kept = P18.merge(data, { ...more, bank: '别的', names: ['小红'], match: d1 }).data; assert.deepEqual([kept.bank, kept.names[0], kept.match.daily], ['一 二', '小明', '20261231']);
   for (const [t, why] of [['', /不是/], ['{"a":1}', /不是/], ['null', /不是/], [P18.pack(more, '20261231').slice(0, -9), /不完整/], ['{"app":"quhua","v":9}', /版本/]]) assert.match(P18.read(t).error, why, t);
-  const junk = P18.read(JSON.stringify({ app: 'quhua', v: 1, day: '<b>', album: [{ g: 'yard', w: '<img>', p: pic(0) }], daily: { days: { x: 1, 20261230: '9' } }, best: { '0x1': { score: 999 }, '<b>': { score: 1 }, '5x1': { score: 1 } }, book: 3, bank: {}, names: [{}, 'a b c d e'], match: { v: 2 } })); assert.deepEqual(junk, { data: { album: [], daily: { days: {}, late: {}, games: {} }, best: {}, book: [], bank: '', names: ['', 'abcd'], match: null, dash: null, golf: null, golfhard: null, mates: [], crowds: [], tales: [], pair: [] }, day: '', error: '' });
+  const junk = P18.read(JSON.stringify({ app: 'quhua', v: 1, day: '<b>', album: [{ g: 'yard', w: '<img>', p: pic(0) }], daily: { days: { x: 1, 20261230: '9' } }, best: { '0x1': { score: 999 }, '<b>': { score: 1 }, '5x1': { score: 1 } }, book: 3, bank: {}, names: [{}, 'a b c d e'], match: { v: 2 } })); assert.deepEqual(junk, { data: { album: [], daily: { days: {}, late: {}, games: {} }, best: {}, book: [], bank: '', names: ['', 'abcd'], match: null, dash: null, golf: null, golfhard: null, morph: null, mates: [], crowds: [], tales: [], pair: [] }, day: '', error: '' });
 });
 
 /* ---- 第 19 轮：一条链接几幅画谜、接着猜 ---- */
@@ -1067,4 +1067,26 @@ test('链接接龙没人接：甲或乙能补一手也能退掉，真人做的�
 test('甲和乙看字：平常说的词多半认得，不把“被”“打”当东西；甲手滑时说的是真话', () => {
   const daily = '刷牙 感冒 超市 快递 医生 妈妈 朋友 自拍 麻将 口红 望远镜 沙漠 青蛙 忍者 火锅 春天 生气 毕业 中奖 阴天 洗碗 剪指甲'.split(' '); for (const w of daily) assert.ok(X26.readWords(w).length, w); assert.equal(X26.readWords('被打').length, 0);
   let n = 0; for (const w of X26.things().keys()) { const { pieces, why } = X26.sketch(w, 0), m = why.match(/要画(.+)，手太快，画成了差不多样子的(.+)$/); assert.doesNotMatch(X26.sketch(w, 1).why, /手太快/); if (!m) continue; n++; assert.equal(m[1], w); assert.notEqual(m[2], w); assert.ok(X26.see(pieces, 1).text, w); } assert.ok(n > 20 && n < 70, String(n));
+});
+
+/* ---- 第 28 轮：变一变 ---- */
+const V28 = require('../js/morph.js');
+test('变一变：每题原来都不像、甲的改法两个都认；同种子同题，一把里东西不重复', () => {
+  for (const h of [...V28.known, V28.demo]) { const t = h.from.name + h.to.name; assert.equal(V28.judge(h, h.start).some(x => x.hit), false, t); assert.ok(V28.passed(V28.judge(h, h.best)), t); assert.ok(h.par >= 1 && h.par <= 3 && h.start.length <= 8 && h.best.length <= 8, t); }
+  for (let s = 0; s < 200; s++) { const hs = V28.holes(s); assert.equal(hs.length, 5); assert.equal(new Set(hs.flatMap(h => [h.from.name, h.to.name])).size, 10); assert.ok(!hs.includes(V28.demo)); }
+  assert.equal(require('crypto').createHash('sha1').update(JSON.stringify([V28.PUZZLES, V28.holes(12345).map(h => h.from.name)])).digest('hex'), '427c46dc6679508f886d12702cb5b96283d6011a', '发布后题目不能变，要变就把链接的版本加一');
+});
+test('变一变：只比前后差几处，挪动算一处、换图元算两处、改回原样不算；原样或只加一件乱的都不过关', () => {
+  const [a, b, c] = A.toPieces([['rect', 2, 2, 2, 0], ['circle', 4, 4, 2, 0], ['line', 3, 1, 2, 45]]), ch = V28.changes;
+  assert.deepEqual([ch([a, b, c], [c, a, b]), ch([a, b], [{ ...a, x: 3, size: 3 }, b]), ch([a, b], [a]), ch([a], [a, b]), ch([a, b], [a, c]), ch([a, b], []), ch([c, b], [{ ...c, rot: 225 }, { ...b, rot: 90 }])], [0, 1, 1, 1, 2, 2, 0]);
+  const s = V28.create(5), h = V28.now(s); assert.match(V28.show(s, h.start).reason, /还是原来的/); assert.match(V28.show(s, []).reason, /空了/); assert.equal(s.miss, 0);
+  const odd = [...h.start.slice(1), { ...h.start[0], x: h.start[0].x === 3 ? 3.25 : 3 }]; let r = V28.show(s, odd); assert.deepEqual([r.ok, r.hit, s.miss], [true, false, 1]); assert.match(V28.show(s, odd).reason, /一样/);
+  assert.equal(V28.show(s, h.best).hit, true); assert.equal(V28.costOf(s.done[0]), h.par + 1); assert.equal(s.p, V28.pen(V28.now(s).start), '下一题的画已经摆好');
+});
+test('变一变：链接和存档原样读回，谎报的、坏的不要；最好成绩越小越好，随备份搬走', () => {
+  const s = V28.create(5), hs = V28.holes(5); V28.show(s, hs[0].best); assert.deepEqual(V28.tidy(JSON.parse(JSON.stringify(s))), s); V28.skip(s, hs[1].start); hs.slice(2).forEach(h => V28.show(s, h.best)); assert.ok(V28.over(s));
+  const link = V28.pack(s), u = V28.unpack(link); assert.deepEqual([u.error, u.total, u.total], ['', V28.total(s.done), 8 + [0, 2, 3, 4].reduce((n, i) => n + hs[i].par, 0)]); assert.deepEqual(V28.tidy({ ...s, foe: link }).foe, link); assert.equal(V28.tidy({ ...s, foe: V28.pack({ ...s, seed: 6 }) }).foe, '');
+  for (const bad of ['#v=', '#v=1.5', link.slice(0, -1), link + '_0', link.replace('x', '0'), link.replace('#v=1.5.', '#v=1.6.')]) assert.match(V28.unpack(bad).error, /不完整/, bad); assert.match(V28.unpack(link.replace('#v=1', '#v=2')).error, /版本/); for (const o of [O21.unpack, X20.unpack, Q.unpack, M.unpackDare, M.unpackBank]) assert.equal(o(link), null); assert.equal(V28.unpack(O21.pack(O21.create(1))), null);
+  for (const bad of [null, {}, { ...s, seed: -1 }, { ...s, p: '?' }, { ...s, done: [{ ...s.done[0], n: 1 + s.done[0].n }] }, { ...s, done: [{ ...s.done[1], ok: 1 }] }]) assert.equal(V28.tidy(bad), null);
+  assert.deepEqual([null, 4, 5, 39, 40].map(V28.best), [null, null, 5, 39, null]); const d = P18.merge({ morph: 14 }, P18.read(P18.pack({ morph: 12 }, '20261231')).data); assert.equal(d.data.morph, 12); assert.deepEqual(P18.tell(d.news), ['变一变的最好成绩']);
 });
