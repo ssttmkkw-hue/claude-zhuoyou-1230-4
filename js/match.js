@@ -45,7 +45,7 @@
   const DAILY = { head: 12, pace: 1 };
   /* 从哪天起、从前几组词里抽。以后加词组时在末尾添一段，日期要晚于上线那天，已有的段不能改，否则往日的题会变。
      新词组只能接在 GROUPS 末尾。 */
-  const ERAS = [{ from: '20000101', size: 12 }, { from: '20270114', size: 16 }];
+  const ERAS = [{ from: '20000101', size: 12 }, { from: '20270114', size: 16 }, { from: '20270215', size: 20 }];
   const LOOK_FROM = '20270102'; // 每日一题从这天起用简笔画法认；更早的照旧，往日的成绩才不会变
   const dayKey = d => String(d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate());
   const dayNo = key => { if (!/^20\d{6}$/.test(key)) return NaN; const p = [+key.slice(0, 4), +key.slice(4, 6) - 1, +key.slice(6)], d = new Date(Date.UTC(...p)); return d.getUTCMonth() === p[1] && d.getUTCDate() === p[2] ? d.getTime() / 864e5 : NaN; };

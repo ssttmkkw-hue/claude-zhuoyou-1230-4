@@ -216,8 +216,8 @@
     if (shared) unfolded = true;
     page(`<section class="page"><div class="title"><div><h1>抢画快猜</h1><p>领一个词，用图元拼出来，让别人猜。</p></div>${scene()}</div>
       ${gift ? `<p class="gift">${shared ? `朋友发来 ${gift.words.length} 个词，已经填在下面的“自己出词”里。` : `朋友发来的词库用不了：${esc(gift.error)}。`}</p>` : ''}
-      ${bout ? bouting ? `<div class="gift dare"><h2>朋友找你比谁省</h2><p>省着画，不限时。五个词，朋友一共记了 <b>${bout.total} 件</b>。同样的题，看你能不能用得更少。</p><button class="main" id="boutgo">来比</button></div>` : `<p class="gift">朋友发来的省着画打不开：${esc(bout.error)}。</p>` : race ? racing ? `<div class="gift dare"><h2>朋友找你比眼力</h2><p>看图连猜，朋友得了 <b>${race.score} 分</b>。你会遇到一模一样的题，看谁分高。</p><button class="main" id="racego">来比</button></div>` : `<p class="gift">朋友发来的连猜打不开：${esc(race.error)}。</p>` : quiz ? asking ? `<div class="gift dare"><h2>朋友画了${quiz.list.length > 1 ? ` ${quiz.list.length} ` : '一'}幅，请你猜</h2><p>${guessed ? guessed.done ? `已经猜完 ${guessed.done} 幅。` : '上次猜到一半，进度还在。' : quiz.list.length > 1 ? '每幅的图元一件件出现，看你能猜中几幅。' : `用 ${quiz.list[0].pieces.length} 件图元拼的。图元一件件出现，看你看到第几件能猜中。`}</p><button class="main" id="solve">${guessed ? guessed.done === quiz.list.length ? '看总数' : '接着猜' : '来猜'}</button></div>` : `<p class="gift">朋友发来的画打不开：${esc(quiz.error)}。</p>` : dare ? dare.error ? `<p class="gift">朋友发来的挑战用不了：${esc(dare.error)}。</p>` : `<div class="gift dare"><h2>朋友向你挑战</h2><p>${dare.daily ? `${M.dayName(dare.daily)}的每日一题，朋友拿了 <b>${signed(dare.scores[0])} 分</b>。${rematch ? `你拿了 <b>${signed(Y.scoreOf(log, dare.daily))} 分</b>，看看两边怎么画同一个词。` : '同一道题，只玩一轮，看你能不能超过。'}` : dare.mode === 'duo' ? `找个搭档一起来。同样的五轮题，朋友那一对猜中了 <b>${sum(dare.scores)}/${M.ROUNDS * 2}</b>。每幅 ${45 * dare.pace} 秒${dare.cap ? `，只用 ${dare.cap} 件图元` : dare.kit ? '，每轮只给两种图元' : dare.mix ? '，每轮换一个限制' : ''}，看你们能不能超过。` : `同样的五轮题，朋友拿了 <b>${signed(sum(dare.scores))} 分</b>。${LEVELS[level(dare.head)].name}难度，每轮 ${45 * dare.pace} 秒${dare.kit ? '，每轮只给三种图元' : ''}，看你能不能超过。`}${dare.pics === undefined || rematch ? '' : '每轮揭晓后，还能看到朋友怎么画同一个词。'}</p><button class="main" id="accept">${rematch ? '和朋友比一比' : '接受挑战'}</button></div>` : `<div class="gift daily"><h2>每日一题<small>${M.dayName(day)}</small></h2><p>${played ? `今天得了 <b>${signed(Y.scoreOf(log, day))} 分</b>，连着玩了 ${run} 天。明天换新题。` : `今天谁打开都是这道题，只玩一轮。${run ? `你已经连着玩了 ${run} 天。` : ''}`}</p><div class="${played && !todays ? '' : 'two'}">${!played ? `<button id="today">${onDaily && old.daily === day ? '接着玩今天的题' : '玩今天的题'}</button>` : todays ? '<button id="today">看今天的成绩</button>' : ''}<button id="days">往日的题</button></div></div>`}
-      ${fresh && !gift ? practice : ''}<div class="tiles">${tile('dash', '看图连猜', dashBest() ? `最好 ${dashBest().score} 分` : '不用画，抢着认', 1, [['circle', 2.6, 2.6, 3.4], ['line', 4.6, 4.6, 2, 45]])}${tile('golf', '省着画', golfNow() ? `接着画第 ${golfNow().done.length + 1} 题` : golfBest() ? `最好 ${golfBest()} 件` : '不限时，比谁省', 3, [['circle', 3, 2.2, 3], ['rect', 3, 4.6, 1.6]])}${fresh ? '' : tile('compose', '画给朋友猜', '发条链接就能猜', 2, [['rect', 3, 3.2, 4.8], ['line', 2, 2.9, 2.4, 45], ['line', 4, 2.9, 2.4, 135]]) + tile('album', '画册', `收了 ${album().length}/${B.TOTAL}`, 4, [['rect', 3, 3, 4.6], ['tri', 2.7, 3.7, 2.4], ['circle', 4.3, 2, 1]])}</div>
+      ${bout ? bouting ? `<div class="gift dare"><h2>朋友找你比谁省</h2><p>省着画${bout.tough ? '的挑剔档，甲和乙都要认出来' : ''}，不限时。五个词，朋友一共记了 <b>${bout.total} 件</b>。同样的题，看你能不能用得更少。</p><button class="main" id="boutgo">来比</button></div>` : `<p class="gift">朋友发来的省着画打不开：${esc(bout.error)}。</p>` : race ? racing ? `<div class="gift dare"><h2>朋友找你比眼力</h2><p>看图连猜，朋友得了 <b>${race.score} 分</b>。你会遇到一模一样的题，看谁分高。</p><button class="main" id="racego">来比</button></div>` : `<p class="gift">朋友发来的连猜打不开：${esc(race.error)}。</p>` : quiz ? asking ? `<div class="gift dare"><h2>朋友画了${quiz.list.length > 1 ? ` ${quiz.list.length} ` : '一'}幅，请你猜</h2><p>${guessed ? guessed.done ? `已经猜完 ${guessed.done} 幅。` : '上次猜到一半，进度还在。' : quiz.list.length > 1 ? '每幅的图元一件件出现，看你能猜中几幅。' : `用 ${quiz.list[0].pieces.length} 件图元拼的。图元一件件出现，看你看到第几件能猜中。`}</p><button class="main" id="solve">${guessed ? guessed.done === quiz.list.length ? '看总数' : '接着猜' : '来猜'}</button></div>` : `<p class="gift">朋友发来的画打不开：${esc(quiz.error)}。</p>` : dare ? dare.error ? `<p class="gift">朋友发来的挑战用不了：${esc(dare.error)}。</p>` : `<div class="gift dare"><h2>朋友向你挑战</h2><p>${dare.daily ? `${M.dayName(dare.daily)}的每日一题，朋友拿了 <b>${signed(dare.scores[0])} 分</b>。${rematch ? `你拿了 <b>${signed(Y.scoreOf(log, dare.daily))} 分</b>，看看两边怎么画同一个词。` : '同一道题，只玩一轮，看你能不能超过。'}` : dare.mode === 'duo' ? `找个搭档一起来。同样的五轮题，朋友那一对猜中了 <b>${sum(dare.scores)}/${M.ROUNDS * 2}</b>。每幅 ${45 * dare.pace} 秒${dare.cap ? `，只用 ${dare.cap} 件图元` : dare.kit ? '，每轮只给两种图元' : dare.mix ? '，每轮换一个限制' : ''}，看你们能不能超过。` : `同样的五轮题，朋友拿了 <b>${signed(sum(dare.scores))} 分</b>。${LEVELS[level(dare.head)].name}难度，每轮 ${45 * dare.pace} 秒${dare.kit ? '，每轮只给三种图元' : ''}，看你能不能超过。`}${dare.pics === undefined || rematch ? '' : '每轮揭晓后，还能看到朋友怎么画同一个词。'}</p><button class="main" id="accept">${rematch ? '和朋友比一比' : '接受挑战'}</button></div>` : `<div class="gift daily"><h2>每日一题<small>${M.dayName(day)}</small></h2><p>${played ? `今天得了 <b>${signed(Y.scoreOf(log, day))} 分</b>，连着玩了 ${run} 天。明天换新题。` : `今天谁打开都是这道题，只玩一轮。${run ? `你已经连着玩了 ${run} 天。` : ''}`}</p><div class="${played && !todays ? '' : 'two'}">${!played ? `<button id="today">${onDaily && old.daily === day ? '接着玩今天的题' : '玩今天的题'}</button>` : todays ? '<button id="today">看今天的成绩</button>' : ''}<button id="days">往日的题</button></div></div>`}
+      ${fresh && !gift ? practice : ''}<div class="tiles">${tile('dash', '看图连猜', dashBest() ? `最好 ${dashBest().score} 分` : '不用画，抢着认', 1, [['circle', 2.6, 2.6, 3.4], ['line', 4.6, 4.6, 2, 45]])}${tile('golf', '省着画', golfNow() ? `接着画第 ${golfNow().done.length + 1} 题` : golfBest() || golfBest(1) ? `最好 ${[golfBest(), golfBest(1) && `挑剔 ${golfBest(1)}`].filter(Boolean).join('、')}${golfBest(1) ? '' : ' 件'}` : '不限时，比谁省', 3, [['circle', 3, 2.2, 3], ['rect', 3, 4.6, 1.6]])}${fresh ? '' : tile('compose', '画给朋友猜', '发条链接就能猜', 2, [['rect', 3, 3.2, 4.8], ['line', 2, 2.9, 2.4, 45], ['line', 4, 2.9, 2.4, 135]]) + tile('album', '画册', `收了 ${album().length}/${B.TOTAL}`, 4, [['rect', 3, 3, 4.6], ['tri', 2.7, 3.7, 2.4], ['circle', 4.3, 2, 1]])}</div>
       <div class="foot start">${old ? `<button${dared ? '' : ' class="main"'} id="resume-match">${resumeText(old, ended)}</button>` : ''}
         <h2 id="mode-title">几个人玩</h2>${options('mode', [['solo', '一个人', '对甲和乙'], ['duo', '两个人', '默契挑战'], ['party', '三到六人', '聚会抢答']], first, 'three')}
         <div class="opt" data-for="solo"><h3 id="head-title">难度</h3>${options('head', LEVELS.map(l => [l.head, l.name, l.tip]), lean, 'three')}<p id="best" class="note"></p><button id="book"></button></div>
@@ -451,7 +451,7 @@
     if (!foe) document.getElementById('calm').onclick = guarded(() => rush(null, true));
   }
   function rush(foe, calm) {
-    markSeen(); const fixed = params.get('seed'), seed = foe ? foe.seed : fixed !== null && /^\d+$/.test(fixed) ? +fixed >>> 0 : newSeed(), g = X.create(seed, calm), again = dashed().includes(seed), before = dashBest();
+    markSeen(); const fixed = params.get('seed'), seed = foe ? foe.seed : fixed !== null && /^\d+$/.test(fixed) ? +fixed >>> 0 : newSeed(), g = X.create(seed, calm, foe ? foe.version : undefined), again = dashed().includes(seed), before = dashBest();
     if (!calm) write(DASHED, JSON.stringify([...dashed().filter(x => x !== seed), seed].slice(-50)));
     let clock = null, halted = false, auto = 0, best = false; const now = () => clock.read(), restart = () => { clock = K.createClock(() => performance.now()); }; restart();
     page(`<section class="page guess rush" data-rush><div class="bar"><span id="lives"></span><b id="score"></b><button id="stop">不玩了</button></div><div class="fuse" aria-hidden="true"${calm ? ' hidden' : ''}><i></i></div><div id="film"></div>
@@ -489,34 +489,37 @@
       ${v.missed.length ? `<h3>没猜出来的</h3><div class="stamps">${v.missed.map(m => `<figure class="stamp"><svg class="c0" viewBox="-.15 -.15 6.3 6.3" role="img" aria-label="${describe(m.pieces)}">${inks(m.pieces)}</svg><figcaption><strong>${esc(m.words[m.answer])}</strong><small>${m.said === null ? '超时' : '猜成' + esc(m.words[m.said])}</small></figcaption></figure>`).join('')}</div>` : ''}
       <div class="foot"><button class="main" id="again">${g.calm ? '来一把限时的' : '再来一把，换新题'}</button>${g.calm ? '<button id="calm">再练一把</button>' : v.score ? '<button id="copy">叫朋友猜同样的题，比比谁高</button><input id="link" type="text" readonly hidden aria-label="连猜链接，长按可复制">' : ''}<button id="home">回首页</button></div></section>`);
     const $ = id => document.getElementById(id); $('again').onclick = guarded(() => rush()); $('home').onclick = guarded(home); if (g.calm) $('calm').onclick = guarded(() => rush(null, true));
-    if ($('copy')) $('copy').onclick = guarded(() => copyOut(`抢画快猜的看图连猜，我得了 ${v.score} 分，猜中 ${v.hits} 幅。同样的题，你能超过吗？ ${here() + X.pack(g.seed, v.score)}`, $('copy'), $('link')));
+    if ($('copy')) $('copy').onclick = guarded(() => copyOut(`抢画快猜的看图连猜，我得了 ${v.score} 分，猜中 ${v.hits} 幅。同样的题，你能超过吗？ ${here() + X.pack(g.seed, v.score, g.version)}`, $('copy'), $('link')));
     if (best || diff > 0) burst(2);
   }
   /* ---- 省着画：不限时，用尽量少的图元让甲乙认出来，见 golf.js。一个人画，或两人轮流各放一件。不碰整局的存档 ---- */
-  const GOLF = 'quhua.golf', GOLFED = 'quhua.golfed', GOLFBEST = 'quhua.golfbest'; // 画到哪了；画过的几批题，重画的不算最好成绩；最好成绩
+  const GOLF = 'quhua.golf', GOLFED = 'quhua.golfed', GOLFBEST = ['quhua.golfbest', 'quhua.golfhard']; // 画到哪了；画过的几批题，重画的不算最好成绩；两档的最好成绩
   const golfNow = () => { try { const s = O.tidy(JSON.parse(read(GOLF, 'null'))); return s && !O.over(s) ? s : null; } catch { return null; } };
-  const golfBest = () => O.best(+read(GOLFBEST, '')), golfed = () => { try { const l = JSON.parse(read(GOLFED, '[]')); return Array.isArray(l) ? l : []; } catch { return []; } };
-  const golfKeep = s => write(GOLF, JSON.stringify(O.over(s) ? null : s)), foeOf = s => s.foe ? O.unpack(s.foe) : null;
+  const golfBest = tough => O.best(+read(GOLFBEST[tough ? 1 : 0], '')), golfed = () => { try { const l = JSON.parse(read(GOLFED, '[]')); return Array.isArray(l) ? l : []; } catch { return []; } };
+  const golfKeep = s => write(GOLF, JSON.stringify(O.over(s) ? null : s)), foeOf = s => s.foe ? O.unpack(s.foe) : null, holesOf = s => O.holes(s.seed, s.tough);
+  const GOLF_WAYS = [['', '平常', '有一个认出来就行'], [1, '挑剔', '两个都要认出来']];
   const plain = (ps, seat = 0, cls = '') => `<svg class="${cls} c${seat}" viewBox="-.15 -.15 6.3 6.3" role="img" aria-label="${describe(ps)}">${inks(ps)}</svg>`;
   const costText = d => d.ok ? `${d.n} 件${d.miss ? `，没认出来 ${d.miss} 次` : ''}` : '没认出来';
   function golfIntro(foe) {
-    onOther = null; people = SEAT; const old = golfNow(), top = golfBest(), par = foe && O.parOf(foe.seed);
-    page(`<section class="page" data-golf><h2 tabindex="-1">省着画</h2>${foe ? `<p class="gift">朋友五题一共记了 ${foe.total} 件，题目一模一样。每题过了就能看到朋友怎么画。</p>` : ''}
+    onOther = null; people = SEAT; const old = golfNow(), par = foe && O.parOf(foe.seed, foe.tough), start = old ? old.tough : golfBest(1) ? 1 : '';
+    page(`<section class="page" data-golf><h2 tabindex="-1">省着画</h2>${foe ? `<p class="gift">${foe.tough ? '挑剔档：甲和乙<b>两个都</b>要认出来才过关。' : ''}朋友五题一共记了 ${foe.total} 件，题目一模一样。每题过了就能看到朋友怎么画。</p>` : ''}
       <div class="talk">${[1, 2].map(s => `<p class="c${s}">${face(s, 'so')}<span><b>${SEAT[s].name}：</b>${s === 1 ? '画两下我就敢猜。' : '我得看清楚了才说。'}</span></p>`).join('')}</div>
-      <ol class="rules"><li>五个词，不限时。用图元拼出来，点“给他们看”，甲或乙有一个认出来就过关。</li><li>用几件就记几件。看了没认出来，多记一件，可以接着改。</li><li>合计越少越好。两个人玩就轮流各放一件，别商量。</li></ol>
-      ${foe ? `<p>参考：甲记得的画法，五题合计 ${par} 件。</p>` : top ? `<p>你的最好成绩：<b>${top} 件</b>。</p>` : ''}
-      <div class="foot">${old ? `<button class="main" id="on">接着画第 ${old.done.length + 1} 题${old.two ? '（两人轮流）' : ''}</button>${foe ? '<p class="note">开始和朋友比，没画完的这一把就不留了。</p>' : ''}` : ''}<button${old ? '' : ' class="main"'} id="one">一个人画${old ? '，重新开始' : ''}</button><button id="pair">两个人轮流放${old ? '，重新开始' : ''}</button><button id="home">回首页</button></div></section>`);
-    const $ = id => document.getElementById(id), fixed = params.get('seed'), begin = two => { markSeen(); const s = O.create(foe ? foe.seed : fixed !== null && /^\d+$/.test(fixed) ? +fixed >>> 0 : newSeed(), two, foe ? foe.hash : ''); golfKeep(s); golfPlay(s); };
+      <ol class="rules"><li>五个词，不限时。用图元拼出来，点“给他们看”，${foe ? foe.tough ? '甲和乙都认出来才过关' : '甲或乙有一个认出来就过关' : '认出来就过关'}。</li><li>用几件就记几件。看了没认出来，多记一件，可以接着改。</li><li>合计越少越好。两个人玩就轮流各放一件，别商量。</li></ol>
+      ${foe ? `<p>参考：甲记得的画法，五题合计 ${par} 件。</p>` : `<h3 id="tough-title">怎么算过关</h3>${options('tough', GOLF_WAYS, start || '')}<p class="note" id="golftop" aria-live="polite"></p>`}
+      <div class="foot">${old ? `<button class="main" id="on">接着画第 ${old.done.length + 1} 题${[old.tough && '挑剔', old.two && '两人轮流'].filter(Boolean).map((t, i) => (i ? '，' : '（') + t).join('')}${old.tough || old.two ? '）' : ''}</button>${foe ? '<p class="note">开始和朋友比，没画完的这一把就不留了。</p>' : ''}` : ''}<button${old ? '' : ' class="main"'} id="one">一个人画${old ? '，重新开始' : ''}</button><button id="pair">两个人轮流放${old ? '，重新开始' : ''}</button><button id="home">回首页</button></div></section>`);
+    const $ = id => document.getElementById(id), fixed = params.get('seed'), tough = () => foe ? foe.tough : app.querySelector('[name=tough]:checked').value ? 1 : 0, begin = two => { markSeen(); const s = O.create(foe ? foe.seed : fixed !== null && /^\d+$/.test(fixed) ? +fixed >>> 0 : newSeed(), two, foe ? foe.hash : '', tough()); golfKeep(s); golfPlay(s); };
     $('one').onclick = guarded(() => begin(false)); $('pair').onclick = guarded(() => begin(true)); $('home').onclick = guarded(home);
     if (old) $('on').onclick = guarded(() => golfPlay(old));
+    const best = () => { const t = tough(), n = golfBest(t); $('golftop').textContent = n ? `这一档的最好成绩：${n} 件` : t ? '乙看得细，少一件都可能不认。题目也更广，有厨房、海边、小吃和电器。' : '甲性子急，画个大概他就敢猜。'; };
+    if (!foe) { best(); app.querySelectorAll('[name=tough]').forEach(i => { i.onchange = best; }); }
   }
   function golfPlay(s) {
-    const { group, word } = O.holes(s.seed)[s.done.length], game = G.createGame({ seed: s.seed, group, targets: [word], alone: true });
+    const { group, word } = holesOf(s)[s.done.length], game = G.createGame({ seed: s.seed, group, targets: [word], alone: true });
     onOther = null; people = s.two ? PLAYERS : SEAT; game.act(0, { type: 'start' }); game.advanceTo(0); O.ink(s.p).forEach(({ shape, x, y, size, rot }) => game.act(0, { type: 'add', shape, x, y, size, rot }, 0));
     const pieces = () => game.view(0).boards[0].pieces, credits = () => window.QH.party.creditsOf(game, [0, 1]), done = says => { golfKeep(s); const d = s.done[s.done.length - 1]; if (d.ok) golfCollect(group, word, d); golfHole(s, says); };
     play(game, { seat: 0, hide: () => {}, leave: home, save: () => { s.p = O.pen(pieces()); golfKeep(s); return true; }, golf: {
       drawers: s.two ? [0, 1] : [0], turn: () => credits().turn, tag: ps => { if (!s.two) return ps; const { by } = credits(); return ps.map(p => ({ ...p, by: by[p.id] })); },
-      title: `第 ${s.done.length + 1} 题，共 ${O.HOLES} 题`, cost: () => Math.min(O.MOST, pieces().length + s.miss), miss: () => s.miss,
+      title: `第 ${s.done.length + 1} 题，共 ${O.HOLES} 题${s.tough ? '，挑剔' : ''}`, tough: s.tough, cost: () => Math.min(O.MOST, pieces().length + s.miss), miss: () => s.miss,
       show: () => { const r = O.show(s, pieces()); if (r.ok) { golfKeep(s); if (r.hit) done(r.says); } return r; }, skip: () => { O.skip(s, pieces()); done(null); }
     } });
   }
@@ -528,7 +531,7 @@
   }
   const quote = (h, says) => says.map(x => `<p class="c${x.seat}">${face(x.seat, x.hit ? 'good' : 'bad')}<span><b>${SEAT[x.seat].name}：</b>${x.hit ? `是${esc(W.GROUPS[h.group].words[h.word].name)}！` : x.word === h.word ? '有点像，我还不敢说。' : '我没看出来。'}</span></p>`).join('');
   function golfHole(s, says) {
-    const k = s.done.length - 1, h = O.holes(s.seed)[k], d = s.done[k], name = W.GROUPS[h.group].words[h.word].name, par = O.thrifty(h.group, h.word), foe = foeOf(s), theirs = foe && foe.done[k], last = O.over(s), diff = O.costOf(d) - par.length;
+    const k = s.done.length - 1, h = holesOf(s)[k], d = s.done[k], name = W.GROUPS[h.group].words[h.word].name, par = O.thrifty(h.group, h.word, s.tough), foe = foeOf(s), theirs = foe && foe.done[k], last = O.over(s), diff = O.costOf(d) - par.length;
     page(`<section class="page" data-golf><p class="note">第 ${k + 1} 题，共 ${O.HOLES} 题</p><h2 tabindex="-1">${!d.ok ? `跳过${esc(name)}，记 ${O.MOST} 件` : `${esc(name)}过关，记 ${O.costOf(d)} 件`}</h2>
       ${says ? `<div class="talk">${quote(h, says)}</div>` : ''}
       <div class="looks golfed"><figure class="look">${plain(O.ink(d.p), 0, 'proto')}<figcaption><b>${s.two ? '你们画的' : '你画的'}</b><br>${costText(d)}</figcaption></figure>${foe ? `<figure class="look">${plain(foe.pics[k], 1, 'proto')}<figcaption><b>朋友画的</b><br>${costText(theirs)}</figcaption></figure>` : ''}<figure class="look">${plain(par, 5, 'proto')}<figcaption><b>甲记得的</b><br>${par.length} 件</figcaption></figure></div>
@@ -541,17 +544,17 @@
   }
   /* 最后一题一过就记，免得没点“看总数”就丢了。 */
   function golfRecord(s) {
-    const list = golfed(), before = golfBest(), n = O.total(s.done); s.again = list.includes(s.seed); s.before = before; s.best = !s.again && n < O.HOLES * O.MOST && (!before || n < before);
-    write(GOLFED, JSON.stringify([...list.filter(x => x !== s.seed), s.seed].slice(-50))); if (s.best) write(GOLFBEST, String(n));
+    const list = golfed(), before = golfBest(s.tough), n = O.total(s.done), id = s.tough ? s.seed + 'h' : s.seed; s.again = list.includes(id); s.before = before; s.best = !s.again && n < O.HOLES * O.MOST && (!before || n < before);
+    write(GOLFED, JSON.stringify([...list.filter(x => x !== id), id].slice(-50))); if (s.best) write(GOLFBEST[s.tough], String(n));
   }
   function golfOver(s) {
-    const n = O.total(s.done), par = O.parOf(s.seed), foe = foeOf(s), diff = foe && foe.total - n, hs = O.holes(s.seed), word = h => esc(W.GROUPS[h.group].words[h.word].name);
+    const n = O.total(s.done), par = O.parOf(s.seed, s.tough), foe = foeOf(s), diff = foe && foe.total - n, hs = holesOf(s), word = h => esc(W.GROUPS[h.group].words[h.word].name);
     page(`<section class="page" data-golf><h2 tabindex="-1">${foe ? diff > 0 ? `赢了，比朋友省 ${diff} 件` : diff ? `比朋友多用 ${-diff} 件` : '和朋友一样省' : O.rank(n, par)}</h2><p class="tally"><b>${n}</b> 件</p>
-      <p>甲记得的画法合计 ${par} 件。${s.best ? `<b>新的最好成绩</b>${s.before ? `，原来是 ${s.before} 件` : ''}。` : s.again ? '这批题你画过，不算最好成绩。' : s.before ? `最好成绩是 ${s.before} 件。` : ''}</p>
+      <p>${s.tough ? '挑剔档。' : ''}甲记得的画法合计 ${par} 件。${s.best ? `<b>新的最好成绩</b>${s.before ? `，原来是 ${s.before} 件` : ''}。` : s.again ? '这批题你画过，不算最好成绩。' : s.before ? `最好成绩是 ${s.before} 件。` : ''}</p>
       ${foe ? `<div class="twins"><p class="note">左边是${s.two ? '你们' : '你'}画的，右边是朋友画的。</p>${hs.map((h, i) => `<figure class="twin"><figcaption>${word(h)}</figcaption><div>${plain(O.ink(s.done[i].p))}记 ${O.costOf(s.done[i])} 件</div><div>${plain(foe.pics[i], 1)}记 ${O.costOf(foe.done[i])} 件</div></figure>`).join('')}</div>` : `<div class="stamps">${hs.map((h, i) => `<figure class="stamp">${plain(O.ink(s.done[i].p))}<figcaption><strong>${word(h)}</strong><small>记 ${O.costOf(s.done[i])} 件</small></figcaption></figure>`).join('')}</div>`}
       <div class="foot"><button class="main" id="again">再来一把，换新题</button><button id="copy">叫朋友画同样的题，比比谁省</button><input id="link" type="text" readonly hidden aria-label="省着画链接，长按可复制"><button id="home">回首页</button></div></section>`);
     const $ = id => document.getElementById(id); $('again').onclick = guarded(() => golfIntro()); $('home').onclick = guarded(home);
-    $('copy').onclick = guarded(() => copyOut(`抢画快猜的省着画，五个词我一共记了 ${n} 件。同样的题，你能更省吗？ ${here() + O.pack(s)}`, $('copy'), $('link')));
+    $('copy').onclick = guarded(() => copyOut(`抢画快猜的省着画${s.tough ? '（挑剔档）' : ''}，五个词我一共记了 ${n} 件。同样的题，你能更省吗？ ${here() + O.pack(s)}`, $('copy'), $('link')));
     if (s.best || diff > 0) burst(2);
   }
 
@@ -564,7 +567,7 @@
   }
 
   /* ---- 备份与搬家：把记录变成文件或文字，在另一台手机上合进来，见 backup.js ---- */
-  const rawOf = () => { let names = []; try { names = JSON.parse(read(NAMES_KEY, '[]')); } catch { /* 坏了就不带 */ } return { album: album(), daily: diary(), best: bests(), book: book(), bank: read(BANK_KEY, ''), names, match: store.load(), dash: dashBest(), golf: golfBest() }; };
+  const rawOf = () => { let names = []; try { names = JSON.parse(read(NAMES_KEY, '[]')); } catch { /* 坏了就不带 */ } return { album: album(), daily: diary(), best: bests(), book: book(), bank: read(BANK_KEY, ''), names, match: store.load(), dash: dashBest(), golf: golfBest(), golfhard: golfBest(1) }; };
   function openMove() {
     const box = document.getElementById('movebox'), mine = rawOf(), full = P.pack(mine, today()), file = new File([full], `抢画快猜备份-${today()}.json`, { type: 'application/json' }), url = URL.createObjectURL(file), n = Object.keys({ ...mine.daily.days, ...mine.daily.late }).length;
     let changed = false;
@@ -585,7 +588,7 @@
     $('#paste').oninput = () => { turn++; look($('#paste').value); };
     $('#pickfile').onchange = async e => { const f = e.target.files[0], me = ++turn; e.target.value = ''; if (!f) return; let t = ''; try { t = f.size > 5e6 ? '' : await f.text(); } catch { /* 读不出就按认不得处理 */ } if (me === turn && box.open) look(t || '?'); };
     $('#merge').onclick = () => {
-      if (!ready) return; const now = rawOf(), { data: d, news } = P.merge(now, ready), put = [[ALBUM, d.album], [DAYS, d.daily], [BEST, d.best], [BOOK, d.book], [NAMES_KEY, d.names], [DASH, d.dash], [GOLFBEST, d.golf]].map(([k, v]) => [k, JSON.stringify(v)]);
+      if (!ready) return; const now = rawOf(), { data: d, news } = P.merge(now, ready), put = [[ALBUM, d.album], [DAYS, d.daily], [BEST, d.best], [BOOK, d.book], [NAMES_KEY, d.names], [DASH, d.dash], [GOLFBEST[0], d.golf], [GOLFBEST[1], d.golfhard]].map(([k, v]) => [k, JSON.stringify(v)]);
       put.push([BANK_KEY, d.bank]); const old = put.map(([k]) => read(k, null)); put.forEach(([k, v]) => write(k, v));
       ready = null; $('#merge').hidden = true;
       if (put.some(([k, v]) => read(k, '') !== v)) { put.forEach(([k], i) => { if (old[i] === null) { try { localStorage.removeItem(k); } catch { /* 本来就没有 */ } } else write(k, old[i]); }); $('#found').textContent = '浏览器存不下，或没有开放存储，这里的记录没有变。'; return; } // 只存进一部分时整个退回
@@ -859,7 +862,7 @@
   function albumData(all, kept) {
     const list = kept ? all.filter(b => b.f) : all;
     const ink = getComputedStyle(document.documentElement).getPropertyValue('--s0').trim(), got = B.pages(list).flatMap(g => g.words.map(w => w.got).filter(Boolean)), n = got.length, stars = got.filter(b => b.s).length;
-    return { title: kept ? `我收藏的 ${n} 幅画` : `我的画册 ${n}/${B.TOTAL}`, lines: [[{ text: stars ? `★ 没有人认错的有 ${stars} 幅` : '画被人认出来，就收进来', color: '#17263a' }]], cells: got.map(b => ({ pieces: B.drawn(b), color: ink, word: (b.s ? '★ ' : '') + b.w })), inks: [ink], cols: n <= 4 ? 2 : n <= 12 ? 3 : n <= 30 ? 4 : 5, cap: 48, foot: signoff() };
+    return { title: kept ? `我收藏的 ${n} 幅画` : `我的画册 ${n}/${B.TOTAL}`, lines: [[{ text: stars ? `★ 没有人认错的有 ${stars} 幅` : '画被人认出来，就收进来', color: '#17263a' }]], cells: got.map(b => ({ pieces: B.drawn(b), color: ink, word: (b.s ? '★ ' : '') + b.w })), inks: [ink], cols: n <= 4 ? 2 : n <= 12 ? 3 : n <= 30 ? 4 : n <= 100 ? 5 : 6, cap: 48, foot: signoff() };
   }
   const wirePoster = st => { document.getElementById('poster').onclick = guarded(() => showPoster(posterData(st), '战绩图')); };
   function showPoster(data, kind) {
@@ -978,7 +981,7 @@
       if (tool) return `点一格放下${S.SHAPES[tool].name}，再点一次工具可取消`;
       if (solo && !o.guide) { const v = game.view(0); if (v.boards[0].pieces.length && [1, 2].every(s => v.guesses[s] !== undefined) && v.bonus === null) return '都猜完了：抢先收笔，画有人猜中就 +1'; }
       if (sel !== null) return relay ? `轮到${people[crew.turn()].name}放；选中的还能拖动、缩放` : v0.still ? '拖图元移动，拖黄点缩放，点 ＋ 复制' : '拖黄点缩放旋转，点它转 90°，点 ＋ 复制';
-      if (golf) return me(game.view(0)).length ? '觉得像了，就给他们看' : '想想最少几件能让人认出来';
+      if (golf) return me(game.view(0)).length ? golf.tough ? '觉得乙也能认出来，就给他们看' : '觉得像了，就给他们看' : '想想最少几件能让人认出来';
       if (v0.kit) return me(game.view(0)).length ? '选图元继续画，或点画里的图元来修改' : kitText() + '，想想怎么拼';
       if (v0.still && !me(game.view(0)).length) return '这一幅不许旋转，想想怎么拼';
       if (v0.cap < S.MAX_PIECES) { const left = v0.cap - me(game.view(0)).length; return left ? `${v0.cap === M.LEAN ? '极限' : '极简'}：还能放 ${left} 件` : `${v0.cap} 件用完了，还能改，或长按收笔`; }
@@ -1185,13 +1188,13 @@
     /* 省着画：甲乙刚才看了怎么说。画改动以后，话还留着当线索。 */
     let heard = null;
     function renderJury() {
-      const v = v0, mine = v.target, line = x => x.word === mine ? `有点像${esc(v.words[mine])}，不敢认` : x.sure ? `这是${esc(v.words[x.word])}吧！` : `像${esc(v.words[x.word])}？拿不准`;
-      setHTML($('#jury'), [1, 2].map(s => { const x = heard && heard.find(h => h.seat === s); return `<p class="c${s}">${face(s, x ? 'bad' : 'so')}<span><b>${SEAT[s].name}</b>${x ? line(x) : s === 1 ? '画好了叫我' : '我等着看'}</span></p>`; }).join(''));
+      const v = v0, mine = v.target, line = x => x.hit ? `是${esc(v.words[mine])}！` : x.word === mine ? `有点像${esc(v.words[mine])}，不敢认` : x.sure ? `这是${esc(v.words[x.word])}吧！` : `像${esc(v.words[x.word])}？拿不准`;
+      setHTML($('#jury'), [1, 2].map(s => { const x = heard && heard.find(h => h.seat === s); return `<p class="c${s}">${face(s, x ? x.hit ? 'good' : 'bad' : 'so')}<span><b>${SEAT[s].name}</b>${x ? line(x) : s === 1 ? '画好了叫我' : '我等着看'}</span></p>`; }).join(''));
       const n = `记 ${golf.cost()} 件`; if ($('.time').textContent !== n) $('.time').textContent = n;
     }
     function present() {
       dropDrag(); const r = golf.show(); if (!r.ok) return complain(r.reason); if (r.hit) return;
-      heard = r.says; sel = tool = null; Z.play('bad'); complain(`没认出来，多记 1 件，已经 ${golf.miss()} 次`);
+      heard = r.says; sel = tool = null; Z.play('bad'); complain(`${r.says.some(x => x.hit) ? '乙还没认出来' : '没认出来'}，多记 1 件，已经 ${golf.miss()} 次`);
       say($('#jury').innerText);
     }
 
