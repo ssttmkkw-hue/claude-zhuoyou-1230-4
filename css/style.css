@@ -106,6 +106,8 @@ textarea{font:inherit;font-size:17px;color:inherit;width:100%;padding:8px 10px;b
 .memories{display:grid;gap:10px}
 .memory{display:grid;grid-template-columns:104px 1fr;gap:12px;align-items:center;background:var(--paper);border-radius:10px;padding:6px}
 .memory svg{width:104px;height:104px}
+#star{display:grid;gap:8px}#star:empty{display:none}#star .memory{border:3px solid var(--go)}
+.gallery button[aria-pressed=true]{border-color:var(--ink);box-shadow:0 0 0 2px var(--go)}
 
 /* 战绩图 */
 .poster{width:auto;height:auto;max-width:100%;max-height:max(200px,calc(100dvh - 190px));justify-self:center;border-radius:6px;-webkit-touch-callout:default}
@@ -194,7 +196,7 @@ div.row{border:2px solid transparent}
 .board:focus-visible .cursor{display:block}
 .tools{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;flex:none}
 .tools button{padding:2px 0;min-height:48px;display:grid;place-items:center;align-content:center;font-size:12px;line-height:1.2}
-.tools svg{width:24px;height:24px}
+.tools svg{width:24px;height:24px}.tools button[aria-disabled=true] svg{opacity:.35}
 .tools button[aria-pressed=true]{background:var(--ink);color:#fff}
 .finish{position:relative;overflow:hidden;background:var(--go)!important;font-weight:700;min-width:92px}
 .finish i,.pick i{position:absolute;inset:0;background:var(--ink);opacity:.28;transform:scaleX(0);transform-origin:left}
@@ -241,6 +243,25 @@ div.row{border:2px solid transparent}
   .solo .rival svg{width:min(100%,calc(50dvh - 130px));align-self:center}
   .solo .rival>span{display:flex;gap:12px;align-items:baseline;justify-content:center}
   .solo .hint,.solo .boardbox,.solo .tools,.solo .wait{grid-column:2}
+}
+
+/* 双人和聚会在电脑上：双人把画板放大；聚会把六个词和抢答键摆到左边；猜回放时图在左、词在右 */
+@media (min-width:900px) and (min-height:600px){
+  #app:has(.play.duo){max-width:calc(100dvh - 120px)}
+  #app:has(.play.crowd),#app:has(.page.guess){max-width:1080px}
+  .play.crowd{display:grid;grid-template-columns:min(34vw,340px) 1fr;grid-template-rows:auto auto 1fr auto auto;gap:6px 24px}
+  .crowd .top{grid-column:1/-1}
+  .crowd .peekrow{grid-area:2/1/4/2;grid-template-columns:1fr;align-self:start;gap:10px}
+  .crowd .peek{grid-template-columns:1fr 1fr;gap:8px;font-size:20px;line-height:44px}
+  .crowd .peek li{background:var(--paper);border-radius:8px}
+  .crowd #across br{display:none}.crowd #across{font-size:16px}
+  .crowd .buzzers{grid-area:3/1/6/2;align-self:end;grid-auto-flow:row;grid-template-columns:1fr 1fr;gap:8px}
+  .crowd .buzzer{min-height:64px}.crowd .buzzer b,.crowd .buzzer small{font-size:16px}.crowd .buzzer span{font-size:18px}
+  .crowd .hint,.crowd .boardbox,.crowd .tools{grid-column:2}
+  .page.guess{display:grid;grid-template-columns:1fr 340px;grid-template-rows:auto auto auto auto 1fr;gap:10px 24px;align-content:start}
+  .guess>h2,.guess>.note{grid-column:1/-1}
+  .guess #film{grid-area:3/1/6/2}.guess .big{width:min(100%,calc(100dvh - 130px))}
+  .guess .reel,.guess .picks,.guess #submit{grid-column:2}.guess #submit{align-self:start}
 }
 
 /* 暂停遮屏：不透明，盖住词语和画面 */

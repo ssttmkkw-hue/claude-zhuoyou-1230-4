@@ -5,7 +5,7 @@
   /* 和上一步相比做了什么。撤销也照画面的变化来说。 */
   function change(a, b) {
     const added = b.find(p => !a.some(q => q.id === p.id)), gone = a.find(p => !b.some(q => q.id === p.id));
-    if (added) return { act: 'add', shape: added.shape };
+    if (added) return { act: 'add', shape: added.shape, ...added.by !== undefined && { by: added.by } }; // 接力时记下是谁放的
     if (gone) return { act: 'remove', shape: gone.shape };
     const now = b.find(p => { const q = a.find(x => x.id === p.id); return ['x', 'y', 'size', 'rot'].some(k => p[k] !== q[k]); });
     return { act: 'change', shape: now ? now.shape : null };

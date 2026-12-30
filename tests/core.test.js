@@ -64,7 +64,7 @@ test('揭晓前视图不含他人词号与暗猜，揭晓后才公开', () => {
   const g = started(); const o = g.view(1).target;
   g.act(1, { type: 'guess', to: 2, word: [0, 1, 2, 3, 4, 5].find(i => i !== o) });
   const v = g.view(0);
-  assert.deepEqual(Object.keys(v).sort(), ['answers', 'boards', 'bonus', 'canUndo', 'cap', 'countdown', 'groupName', 'guesses', 'head', 'lag', 'limit', 'locked', 'now', 'order', 'phase', 'reasons', 'round', 'score', 'seat', 'seq', 'styles', 'target', 'timeUp', 'words']);
+  assert.deepEqual(Object.keys(v).sort(), ['answers', 'boards', 'bonus', 'canUndo', 'cap', 'countdown', 'groupName', 'guesses', 'head', 'kit', 'lag', 'limit', 'locked', 'now', 'order', 'phase', 'reasons', 'round', 'score', 'seat', 'seq', 'styles', 'target', 'timeUp', 'words']);
   assert.equal(v.answers, null); assert.equal(v.score, null); assert.equal(v.reasons, null); assert.deepEqual(v.guesses, {});
   for (const b of v.boards) assert.deepEqual(Object.keys(b).sort(), ['guessed', 'locked', 'pieces']); assert.deepEqual(v.boards.map(b => b.guessed), [[], [2], []], '猜过谁公开，猜了什么不公开');
   g.advanceTo(G.LIMIT); assert.equal(new Set(g.view(0).answers).size, 3);
@@ -502,4 +502,31 @@ test('脑洞词：能凑成双人和聚会整局，词不重复、都合规，�
   assert.equal(M.parseBank(W.WILD.join(' ')).error, ''); assert.equal(new Set(W.WILD).size, W.WILD.length); assert.ok(M.isWild(W.WILD.slice())); assert.equal(M.isWild(undefined), false); assert.equal(M.isWild(W.WILD.slice(1)), false);
   const m = partyMatch(6, { laps: 2, bank: W.WILD.slice() }), drawn = []; for (let k = 0; k < 12; k++) { const g = partyAt(m, k); assert.equal(g.view().groupName, '脑洞词'); drawn.push(g.view().words[g.secret()]); } assert.equal(new Set(drawn).size, 12);
   const d = M.create({ mode: 'duo', seed: 3, bank: W.WILD.slice() }); assert.equal(M.open(d, 0).view(0).groupName, '脑洞词'); d.rounds = [M.open(d, 0).save()]; assert.ok(M.valid(wire(d))); assert.equal(M.valid({ ...d, rival: [0, 0, 0, 0, 0] }), false);
+});
+
+/* ---- 第 13 轮：限定图元、两人接力、最妙的一幅 ---- */
+test('限定图元：每轮两种，九轮内不重复，双方一样，别的放不下；能存档、能发挑战，单人和极简不能叠加', () => {
+  assert.equal(M.PAIRS.length, 9); assert.ok(!M.PAIRS.some(p => p.join() === 'circle,arc'));
+  const m = M.create({ mode: 'duo', seed: 21, kit: true }); assert.equal(new Set([...Array(9).keys()].map(k => M.kitOf(m, k).join())).size, 9);
+  const g = M.open(m, 0), kit = g.view(0).kit, not = S.SHAPE_IDS.find(s => !kit.includes(s)); assert.deepEqual(kit, M.kitOf(m, 0));
+  for (let i = 0; i < 2; i++) { const r = g.recorder(g.turn().seat); assert.deepEqual(r.view(0).kit, kit); r.act(0, { type: 'start' }); assert.match(r.act(0, { type: 'add', shape: not, x: 3, y: 3 }, 100).reason, /这一幅只给/); assert.ok(r.act(0, { type: 'add', shape: kit[i], x: 3, y: 3 }, 100).ok); r.act(0, { type: 'finish' }, 900); }
+  m.rounds = [g.save()]; assert.ok(M.valid(wire(m))); const forged = wire(m); forged.rounds[0].draws[0].acts.find(a => a[1].type === 'add')[1].shape = not; assert.equal(M.valid(forged), false, '存档里混进别的图元就作废');
+  const d = M.unpackDare(M.packDare(m, [0, 1, 2, 1, 0])), n = M.accept(d); assert.equal(d.error, ''); assert.equal(n.kit, true); assert.equal(n.cap, undefined); assert.deepEqual(M.open(n, 3).view(0).kit, M.kitOf(m, 3)); assert.equal(M.redo(m).kit, true);
+  assert.equal(M.valid({ ...m, cap: 3 }), false); assert.equal(M.valid({ ...m, kit: 1 }), false); const s = M.create({ mode: 'solo', seed: 1 }); s.rounds = [M.open(s, 0).save()]; assert.ok(M.valid(s)); assert.equal(M.valid({ ...s, kit: true }), false);
+  for (const o of [{ kit: true }, { cap: 3 }]) { const p = partyMatch(3, o), h = partyAt(p); assert.equal(h.view().cap, o.cap || 8); assert.equal(!!h.view().kit, !!o.kit); p.rounds = [h.save()]; assert.ok(M.valid(wire(p))); }
+});
+test('两人接力：轮流各放一件，改动不换人，撤销和拿掉最后一件就轮回来；两人都不能猜、都得分，存档重放相同', () => {
+  const m = partyMatch(4, { relay: true }), g = partyAt(m), r = g.recorder, put = (shape, t) => r.act(0, { type: 'add', shape, x: 3, y: 3 }, t).id, by = () => g.view().pieces.map(p => p.by), F = require('../js/film.js');
+  assert.deepEqual(g.drawers, [0, 1]); assert.equal(g.turn(), 0); const a = put('rect', 100); assert.equal(g.turn(), 1); r.act(0, { type: 'rotate', id: a }, 200); r.act(0, { type: 'resize', id: a, by: 1 }, 300); assert.equal(g.turn(), 1);
+  const b = put('tri', 400); assert.equal(g.turn(), 0); r.act(0, { type: 'undo' }, 500); assert.equal(g.turn(), 1); const c = put('arc', 600); assert.notEqual(c, b); assert.deepEqual(by(), [0, 1]); put('line', 700); assert.deepEqual(by(), [0, 1, 0]); r.act(0, { type: 'remove', id: c }, 800); assert.deepEqual(by(), [0, 0]); assert.equal(g.turn(), 1, '拿掉中间的不影响轮次');
+  assert.match(g.barred(0), /画的人/); assert.match(g.barred(1), /画的人/); assert.equal(g.barred(2), ''); assert.ok(!('answer' in g.view()) || g.view().answer === null); assert.equal(g.film(), null);
+  assert.equal(g.guess(2, (g.secret() + 1) % 6, 1000).hit, false); assert.equal(g.guess(3, g.secret(), 2000).hit, true); assert.equal(g.phase, 'reveal'); assert.deepEqual(g.view().scores, [2, 2, -1, 2]); assert.deepEqual(g.view().guesses[0].pieces.map(p => p.by), [0, 0]);
+  assert.deepEqual(F.build(g, 0).filter(s => s.act === 'add').map(s => s.by), [0, 1, 1, 0]); m.rounds = [g.save()]; assert.ok(M.valid(wire(m))); assert.deepEqual(M.open(wire(m), 0).view(), g.view());
+  const all = partyAt(m); [2, 3].forEach((s, i) => all.guess(s, (all.secret() + 1 + i) % 6, 100 + i)); assert.equal(all.phase, 'reveal', '两人都猜错就结束'); assert.deepEqual(M.open({ ...m, rounds: [] }, 3).drawers, [3, 0]);
+  const three = partyMatch(3, { relay: true }); three.rounds = [partyAt(three).save()]; assert.equal(M.valid(three), false, '三个人不能接力'); const plain = partyAt(partyMatch(4)); plain.recorder.act(0, { type: 'add', shape: 'arc', x: 1, y: 1 }, 100); assert.ok(!('by' in plain.view().pieces[0]));
+  const d = M.create({ mode: 'duo', seed: 1 }); d.rounds = [M.open(d, 0).save()]; assert.equal(M.valid({ ...d, relay: true }), false);
+});
+test('最妙的一幅：只认双人和聚会里真有的席位和轮次，重玩时清掉', () => {
+  const m = partyMatch(3); m.rounds = [partyAt(m).save()]; assert.ok(M.valid({ ...m, star: { k: 2, seat: 2 } })); for (const star of [{ k: 3, seat: 0 }, { k: 0, seat: 3 }, { k: -1, seat: 0 }, {}, null, 1]) assert.equal(M.valid({ ...m, star }), false, JSON.stringify(star));
+  const s = M.create({ mode: 'solo', seed: 1 }); s.rounds = [M.open(s, 0).save()]; assert.equal(M.valid({ ...s, star: { k: 0, seat: 0 } }), false); assert.equal(M.redo({ ...m, star: { k: 0, seat: 0 } }).star, undefined);
 });

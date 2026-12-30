@@ -1,5 +1,5 @@
 /* 战绩图：把总榜画成一张竖长的图，供长按保存或转发。只在本机画布上画，不上传。
-   data 为 { title, lines, cols, cells: [{ pieces, color, word, note }], foot }，lines 的每行是若干 { text, color }。 */
+   data 为 { title, lines, cols, cells: [{ pieces, color, word, note }], inks, foot }，inks 为各席的颜色，接力画按放的人上色；lines 的每行是若干 { text, color }。 */
 (function (root) {
   'use strict';
   const S = root.QH && root.QH.shapes || require('./shapes.js');
@@ -26,7 +26,7 @@
       g.fillStyle = '#fff'; g.fillRect(x, y, L.side, L.side + CAP);
       g.save(); g.translate(x + .15 * k, y + .15 * k); g.scale(k, k); g.lineWidth = .17; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = g.fillStyle = cell.color;
       for (const p of cell.pieces) {
-        const path = new Path2D(S.pathOf(p));
+        const path = new Path2D(S.pathOf(p)); g.strokeStyle = g.fillStyle = p.by === undefined ? cell.color : data.inks[p.by];
         if (p.shape !== 'line' && p.shape !== 'arc') { g.globalAlpha = .1; g.fill(path); g.globalAlpha = 1; }
         g.stroke(path);
       }

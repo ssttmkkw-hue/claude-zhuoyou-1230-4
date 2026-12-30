@@ -79,7 +79,9 @@
     const rot = p.shape === 'circle' ? p.rot : ((p.rot + Math.round((turn(to) - turn(from)) / Math.PI * 4) * 45) % full + full) % full;
     return { size, rot };
   }
-  const api = { grip, twist, tell, GRID, MAX_PIECES, MIN_SIZE, MAX_SIZE, SIZE_STEP, SHAPES, SHAPE_IDS, outline, bbox, clamp, pathOf, hits };
+  /* 限定图元：几种图元连起来怎么说。 */
+  const kitName = kit => kit.map(s => SHAPES[s].name).join('和');
+  const api = { kitName, grip, twist, tell, GRID, MAX_PIECES, MIN_SIZE, MAX_SIZE, SIZE_STEP, SHAPES, SHAPE_IDS, outline, bbox, clamp, pathOf, hits };
   root.QH = Object.assign(root.QH || {}, { shapes: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -33,7 +33,7 @@
   /* opts.pace 为 2 时是慢速局，倒数、限时、机器落笔和看图都同比放大。
      opts.head 为机器让时的秒数：这之前只画不看，之后照常。慢速局同比放大。
      opts.alone 为真时只有一席，用来给同机双人录制一幅画。
-     opts.cap 为每幅最多几件；opts.words 为玩家自己写的六个词，没有画法，所以只能用于没有机器的双人局。 */
+     opts.kit 为这一幅只许用的几种图元；opts.cap 为每幅最多几件；opts.words 为玩家自己写的六个词，没有画法，所以只能用于没有机器的双人局。 */
   function createGame(opts) {
     const SEATS = opts.alone ? [0] : [0, 1, 2], pace = opts.pace || 1;
     const cap = opts.cap || S.MAX_PIECES, limit = LIMIT * pace, countdown = COUNTDOWN * pace, mood = opts.mood || MOODS[opts.head || 0] || {}, drawEvery = (mood.draw ? mood.draw * 1000 : DRAW_EVERY) * pace, lag = (mood.lag || 0) * 1000 * pace, scanEvery = SCAN_EVERY * pace, head = (opts.head || 0) * 1000 * pace;
@@ -102,6 +102,7 @@
       let next = me.pieces.slice(), id = a.id;
       if (a.type === 'add') {
         if (!S.SHAPES[a.shape]) return no('没有这种图元');
+        if (opts.kit && !opts.kit.includes(a.shape)) return no('这一幅只给' + S.kitName(opts.kit));
         if (next.length >= cap) return no('最多放 ' + cap + ' 件，请先删除一件');
         if (![a.x, a.y].every(v => v >= 0 && v <= S.GRID)) return no('要放在画板里');
         id = me.nextId;
@@ -170,7 +171,7 @@
     function view(seat) {
       const open = phase === 'reveal';
       return JSON.parse(JSON.stringify({
-        phase, seq, seat, round, order, now, limit, countdown, head, lag, styles: machines.map(i => ({ seat: i, ...styleOf(i) })), cap, groupName: group.name, words: group.words.map(w => w.name),
+        phase, seq, seat, round, order, now, limit, countdown, head, lag, styles: machines.map(i => ({ seat: i, ...styleOf(i) })), cap, kit: opts.kit || null, groupName: group.name, words: group.words.map(w => w.name),
         target: seats[seat].target, guesses: seats[seat].guesses, locked: seats[seat].locked,
         canUndo: seats[seat].history.length > 0,
         boards: seats.map(s => ({ pieces: s.pieces, locked: s.locked, guessed: Object.keys(s.guesses).map(Number) })), // 猜过谁是公开的，猜了什么不公开
