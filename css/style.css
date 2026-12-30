@@ -1,6 +1,6 @@
 :root{
   --desk:#dfe8ee;--paper:#fff;--ink:#17263a;--soft:#536579;--rule:#b9c8d3;
-  --s0:#1857c4;--s1:#b8256b;--s2:#0b7458;--go:#ffd43b;
+  --s0:#1857c4;--s1:#b8256b;--s2:#0b7458;--s3:#a33c00;--s4:#6a35b5;--s5:#46535e;--go:#ffd43b;
   --cjk:"PingFang SC","HarmonyOS Sans SC","MiSans","Noto Sans SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -17,7 +17,7 @@ button.main:disabled{background:transparent}
 svg{display:block}
 .ink{fill:none;stroke:currentColor;stroke-width:.17;stroke-linecap:round;stroke-linejoin:round}
 .fill{fill:currentColor;fill-opacity:.1}
-.c0{color:var(--s0)}.c1{color:var(--s1)}.c2{color:var(--s2)}
+.c0{color:var(--s0)}.c1{color:var(--s1)}.c2{color:var(--s2)}.c3{color:var(--s3)}.c4{color:var(--s4)}.c5{color:var(--s5)}
 
 /* 开始、看题、揭晓 */
 .page{height:100%;overflow-y:auto;display:flex;flex-direction:column;gap:14px;padding:12px 4px}
@@ -51,14 +51,24 @@ svg{display:block}
 .page .start{margin-top:0}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .seg.three{grid-template-columns:1fr 1fr 1fr}
+.seg.four{grid-template-columns:repeat(4,1fr)}
 .seg label{position:relative;display:block}
 .seg input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
-.seg span{display:grid;place-items:center;min-height:44px;border:2px solid var(--rule);border-radius:10px}
-.seg span{text-align:center;line-height:1.25}.seg small{display:block;font-size:12px;font-weight:400}
+.seg label>span{display:grid;place-items:center;min-height:44px;border:2px solid var(--rule);border-radius:10px}
+.seg label>span{text-align:center;line-height:1.25}.seg small{display:block;font-size:12px;font-weight:400}
 .seg input:checked+span{border-color:var(--ink);background:var(--ink);color:#fff;font-weight:700}
 .seg input:focus-visible+span{outline:3px solid var(--s0);outline-offset:2px}
 
-/* 双人换个玩法 */
+/* 首页按人数切换的选项 */
+.opt{display:grid;gap:8px}
+.start>h2,.start h3{margin-top:6px}
+.names{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+input[type=text]{font:inherit;font-size:17px;color:inherit;width:100%;min-width:0;min-height:44px;padding:4px 10px;border:2px solid var(--ink);border-radius:10px;background:var(--paper)}
+::placeholder{color:var(--soft);opacity:1}
+.gift{background:var(--paper);border-radius:10px;padding:10px 12px;font-weight:700}
+.note.bad{color:#a01818;font-weight:700}.note.bad:empty{display:none}
+
+/* 自己出词 */
 .page h3{margin:0;font-size:17px}
 .own{display:grid;gap:6px}
 textarea{font:inherit;font-size:17px;color:inherit;width:100%;padding:8px 10px;border:2px solid var(--ink);border-radius:10px;background:var(--paper);resize:vertical}
@@ -66,6 +76,28 @@ textarea{font:inherit;font-size:17px;color:inherit;width:100%;padding:8px 10px;b
 .memories{display:grid;gap:10px}
 .memory{display:grid;grid-template-columns:104px 1fr;gap:12px;align-items:center;background:var(--paper);border-radius:10px;padding:6px}
 .memory svg{width:104px;height:104px}
+
+/* 聚会抢答 */
+.peek{flex:none;display:grid;grid-template-columns:repeat(3,1fr);gap:0 6px;list-style:none;font-size:14px;line-height:20px;text-align:center}
+.peek li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.peek .out{text-decoration:line-through;color:var(--soft)}
+.buzzers{flex:none;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}
+.buzzer{min-height:48px;padding:0;display:grid;grid-template-columns:auto auto;justify-content:center;align-content:center;gap:0 4px;border-color:currentColor;line-height:1.25;touch-action:none}
+.buzzer b,.buzzer small{font-size:13px}.buzzer span{grid-row:2;grid-column:1/-1;font-size:13px;font-weight:800;white-space:nowrap}
+.goal small:last-child{margin:0 0 0 4px}.goal.tightname{font-size:17px}
+@media (min-height:760px){.peek{font-size:18px;line-height:30px}.buzzer{min-height:76px}.buzzer b,.buzzer small{font-size:16px}.buzzer span{font-size:clamp(13px,4vw,17px)}}
+@media (max-width:379px){.goal small:last-child{display:none}}
+.reveal{display:grid;justify-items:center;gap:6px;text-align:center}
+.reveal .big{width:min(100%,calc(100dvh - 420px),280px);min-width:180px}
+.reveal strong{display:block;font-size:26px;line-height:1.25;color:var(--ink)}
+.tries,.ranking{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.tries li{display:flex;justify-content:space-between;gap:12px}.tries li>b{font-variant-numeric:tabular-nums}
+.ranking li{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;min-height:44px;padding:0 12px;border-radius:10px;background:var(--paper);font-size:18px}
+.ranking li>b:last-child{font-size:22px;font-variant-numeric:tabular-nums}
+.gallery{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.gallery button{display:grid;gap:4px;padding:4px 4px 8px;border-color:var(--rule);min-width:0}
+.gallery svg{width:100%}.gallery span{color:var(--ink);overflow-wrap:anywhere}.gallery small{display:block;font-size:13px}
+#buzz .big{width:min(100%,calc(100dvh - 390px),300px);min-width:120px}
 
 /* 轮间合计与总榜 */
 .sum b{white-space:nowrap;margin-right:8px}
@@ -97,7 +129,8 @@ div.row{border:2px solid transparent}
 /* 作画台 */
 .play{height:100%;display:flex;flex-direction:column;gap:4px}
 .top{display:flex;align-items:center;gap:6px;min-height:44px}
-.goal{flex:1;font-size:21px;font-weight:800;color:var(--me);white-space:nowrap}
+.top button{flex:none;white-space:nowrap}
+.goal{flex:1;min-width:0;font-size:21px;font-weight:800;color:var(--me);white-space:nowrap}
 .goal small{font-size:14px;font-weight:400;color:var(--soft);margin-right:6px}
 .goal.long{font-size:15px;line-height:1.2;white-space:normal;overflow-wrap:anywhere}.goal.long small{display:none}
 .time{font-size:26px;font-weight:800;line-height:1;min-width:1.3em;text-align:center;font-variant-numeric:tabular-nums}
@@ -145,6 +178,7 @@ div.row{border:2px solid transparent}
 }
 @media (max-height:519px){
   .play{gap:3px}
+  .play .peek{display:none}
   .play .hint{min-height:20px;line-height:20px;white-space:nowrap}
   .play .rival{padding-block:0}
   .play .tools button{min-height:46px}
@@ -174,6 +208,7 @@ dialog::backdrop{background:#17263aa6}
   .pick{flex-wrap:wrap;gap:0 4px;padding:0 6px;font-size:16px;line-height:1.2;align-content:center}
   .pick small{flex-basis:100%;margin:0;line-height:1.1}.pick small:empty{display:none}
   .big{width:min(100%,100dvh - 278px,330px)}
+  #buzz .big{width:min(100%,100dvh - 330px,300px)}
   .guess .big{width:min(100%,max(160px,100dvh - 330px))}
 }
 @media (prefers-reduced-motion:reduce){.finish.hold i{transition-timing-function:steps(4)}}

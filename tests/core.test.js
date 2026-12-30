@@ -398,3 +398,38 @@ test('键盘细移：连着移同一件只算一步，普通移动各算一步',
   for (const x of [3.25, 3.5, 3.75]) assert.ok(g.act(0, { type: 'move', id, x, y: 3, fine: true }, 20).ok); assert.equal(at(), 3.75); g.act(0, { type: 'undo' }, 30); assert.equal(at(), 3);
   g.act(0, { type: 'move', id, x: 3.5, y: 3 }, 40); g.act(0, { type: 'move', id, x: 4, y: 3 }, 50); g.act(0, { type: 'undo' }, 60); assert.equal(at(), 3.5);
 });
+
+/* 开一局聚会，返回第 k 幅的裁判，已经开画。 */
+const partyMatch = (n = 4, o = {}) => M.create({ mode: 'party', seed: 9, names: M.NICK.slice(0, n), laps: 1, ...o });
+const partyAt = (m, k = 0) => { const g = M.open(m, k); g.recorder.act(0, { type: 'start' }); return g; };
+test('聚会抢答：前半 2 分、后半 1 分，猜错扣 1 分并排除，画的人同得，一人一次', () => {
+  const m = partyMatch(), P = require('../js/party.js'), g = partyAt(m), a = g.secret(), [x, y, z] = [1, 2, 3].map(i => (a + i) % 6);
+  assert.match(g.guess(1, a, -1).reason, /还没有开画/); assert.match(g.guess(0, a, 10).reason, /画的人不能猜/); assert.match(g.guess(4, a, 10).reason, /没有这个席位/); assert.match(g.guess(1, 6, 10).reason, /编号/);
+  assert.deepEqual(g.guess(1, x, 5000), { ok: true, hit: false }); assert.match(g.guess(1, a, 5001).reason, /已经猜过/); assert.match(g.guess(2, x, 5001).reason, /已经排除/); assert.equal(g.view().answer, null); assert.equal(g.view().scores, null);
+  assert.ok(g.guess(2, a, 22499).hit); assert.equal(g.phase, 'reveal'); assert.deepEqual(g.view().scores, [2, -1, 2, 0]); assert.match(g.guess(3, y, 22500).reason, /已经揭晓/);
+  assert.deepEqual([g.worth(22499), g.worth(22500)], [P.EARLY, P.LATE]); const h = partyAt(m); h.guess(3, h.secret(), 22500); assert.deepEqual(h.view().scores, [1, 0, 0, 1]);
+  const w = partyAt(m); [x, y, z].forEach((q, i) => w.guess(i + 1, q, 1000 + i)); assert.equal(w.phase, 'reveal'); assert.deepEqual(w.view().scores, [0, -1, -1, -1]);
+  const t = partyAt(m); assert.equal(t.guess(1, a, 44999).hit, true); const late = partyAt(m); assert.match(late.guess(1, a, 45000).reason, /已经揭晓/); assert.equal(late.view().timeUp, true); assert.deepEqual(late.view().scores, [0, 0, 0, 0]);
+  assert.ok(!JSON.stringify(partyAt(m).view()).includes('target'), '公开视图不带词号');
+});
+test('聚会存档：抢答与作画交错也能原样重放，改坏的作废，总分由重放得出', () => {
+  const m = partyMatch(3), g = partyAt(m), a = g.secret(), r = g.recorder, copy = o => JSON.parse(JSON.stringify(o));
+  r.act(0, { type: 'add', shape: 'rect', x: 3, y: 3 }, 1000); g.guess(1, (a + 1) % 6, 1000); r.act(0, { type: 'add', shape: 'tri', x: 3, y: 1 }, 1000); m.rounds = [g.save()]; assert.ok(M.valid(copy(m)));
+  const mid = M.open(copy(m), 0); assert.deepEqual(mid.view(), g.view()); assert.equal(mid.view().guesses[0].pieces.length, 1, '记的是抢答那一刻的画'); assert.equal(mid.phase, 'play');
+  mid.guess(2, a, 30000); m.rounds = [mid.save()]; const back = copy(m); assert.ok(M.valid(back)); assert.deepEqual(M.open(back, 0).view(), mid.view()); assert.deepEqual(M.standings(back).totals, [1, -1, 1]); assert.equal(M.standings(back).done, false);
+  const early = partyAt(m); early.recorder.act(0, { type: 'finish' }, 500); assert.equal(M.valid({ ...m, rounds: [early.save()] }), true); assert.equal(M.open({ ...m, rounds: [early.save()] }, 0).phase, 'reveal');
+  const bad = f => { const q = copy(m); f(q); return M.valid(q); }; assert.equal(bad(q => { q.rounds[0].guesses[1].seat = 0; }), false); assert.equal(bad(q => { q.rounds[0].guesses[0].after = 9; }), false); assert.equal(bad(q => { q.names[1] = q.names[0]; }), false); assert.equal(bad(q => { q.names.length = 2; }), false); assert.equal(bad(q => { q.laps = 3; }), false); assert.equal(bad(q => { delete q.names; }), false); assert.equal(bad(q => { q.mode = 'duo'; }), false);
+});
+test('聚会整局：3 到 6 人各画一两幅，轮流画，题不重复，自己出词也行，名场面取自当时的画', () => {
+  const R = require('../js/recap.js');
+  for (const n of [3, 4, 5, 6]) for (const laps of [1, 2]) for (const bank of [undefined, Array.from({ length: n * laps }, (_, i) => '词' + i)]) for (let seed = 1; seed < 6; seed++) {
+    if (bank && bank.length < 6) continue; const m = partyMatch(n, { laps, seed, bank }), words = []; assert.equal(M.total(m), n * laps);
+    for (let k = 0; k < n * laps; k++) { const g = partyAt(m, k), a = g.secret(); assert.equal(g.drawer, k % n); words.push(g.view().words[a]); g.recorder.act(0, { type: 'add', shape: 'arc', x: 1, y: 1 }, 100); g.guess((k + 1) % n, (a + 1) % 6, 2000); g.guess((k + 2) % n, a, 3000 + k); m.rounds[k] = g.save(); }
+    assert.equal(new Set(words).size, n * laps); assert.ok(M.valid(m)); const st = M.standings(m); assert.ok(st.done); assert.equal(st.totals.reduce((a, b) => a + b), n * laps * 3);
+    const cards = R.pick(st.rows.map(r => ({ k: r.k, view: M.open(m, r.k).view() })), false); assert.deepEqual(cards.map(c => c.kind), ['miss', 'quick']); assert.equal(cards[1].k, 0); assert.equal(cards[1].to, 0);
+  }
+});
+test('名字与词库链接：补空、截短、查重；链接往返不变，坏链接报错', () => {
+  assert.deepEqual(M.parseNames(['', ' 小 美 ', '一二三四五']), { names: ['玩家一', '小美', '一二三四'], error: '' }); assert.match(M.parseNames(['玩家二', '', 'x']).error, /玩家二/);
+  const words = ['老王的茶杯', '<b>', '50%', 'a&b#c', '雨伞', '😀猫']; assert.deepEqual(M.unpackBank(M.packBank(words)), { words, error: '' }); assert.equal(M.unpackBank('#other'), null); assert.equal(M.unpackBank(''), null); assert.match(M.unpackBank('#w=%E0%A4').error, /不完整/); assert.match(M.unpackBank('#w=a').error, /还差 5 个/);
+});

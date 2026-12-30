@@ -4,11 +4,29 @@
   'use strict';
   const G = root.QH && root.QH.game || require('./game.js');
   const D = root.QH && root.QH.duo || require('./duo.js');
+  const P = root.QH && root.QH.party || require('./party.js');
   const W = root.QH && root.QH.words || require('./words.js');
   const ROUNDS = 5, VERSION = 2, KEY = 'quhua.match';
 
   const FEW = 3; // 极简玩法每幅只能用几件
   const BANK = { min: 6, max: 60, len: 8 }; // 自己出题：至少几个词、最多几个词、每个词最长几个字
+
+  const CROWD = { min: 3, max: 6, len: 4 }; // 聚会局：几个人，名字最长几个字
+  const NICK = ['玩家一', '玩家二', '玩家三', '玩家四', '玩家五', '玩家六'];
+  /* 整理聚会局的名字：没填的按座次补上，太长的截短；重名时 error 不为空。 */
+  function parseNames(list) {
+    const names = list.map((s, i) => [...String(s).replace(/\s+/g, '')].slice(0, CROWD.len).join('') || NICK[i]), twin = names.find((s, i) => names.indexOf(s) < i);
+    return { names, error: twin ? `有两个人都叫“${twin}”，请改一个` : '' };
+  }
+  /* 一局共几轮；聚会局按幅数算，每人画 laps 幅。 */
+  const total = m => m.mode === 'party' ? m.names.length * m.laps : ROUNDS;
+
+  /* 把词库变成可以发给朋友的链接。词放在 # 后面，浏览器不会把这一段发给服务器。 */
+  const packBank = words => '#w=' + encodeURIComponent(words.join(' '));
+  function unpackBank(hash) {
+    if (!/^#w=/.test(hash)) return null;
+    try { return parseBank(decodeURIComponent(hash.slice(3))); } catch { return { words: [], error: '链接不完整' }; }
+  }
 
   /* 把玩家写的一段文字拆成词。空格、换行、逗号、顿号、分号都算分隔，重复的只留一个。error 为空才能用。 */
   function parseBank(text) {
@@ -16,12 +34,12 @@
     const error = long ? `“${[...long].slice(0, BANK.len).join('')}…”太长了，每个词最多 ${BANK.len} 个字` : words.length < BANK.min ? `至少要 ${BANK.min} 个不同的词，还差 ${BANK.min - words.length} 个` : words.length > BANK.max ? `最多 ${BANK.max} 个词，多了 ${words.length - BANK.max} 个` : '';
     return { words, error };
   }
-  /* 自己出题时各轮的六个词和两人的词号。先定要画的两个（画得最少的），再用出得最少的凑满六个，所以有十个词就不会重画。 */
+  /* 自己出题时各轮的六个词和要画的词号：双人每轮两个，聚会每幅一个。先定要画的（画得最少的），再用出得最少的凑满六个，所以词数够画的幅数就不会重画。 */
   function hands(m) {
-    const r = G.rng(m.seed ^ 0x2f6e2b1), used = new Map(m.bank.map(w => [w, [0, 0]])), out = [];
+    const r = G.rng(m.seed ^ 0x2f6e2b1), used = new Map(m.bank.map(w => [w, [0, 0]])), out = [], n = m.mode === 'party' ? 1 : 2;
     const least = (list, n, byDrawn) => G.shuffled(list, r).sort((a, b) => byDrawn && used.get(a)[1] - used.get(b)[1] || used.get(a)[0] - used.get(b)[0]).slice(0, n);
-    for (let i = 0; i < ROUNDS; i++) {
-      const drawn = least(m.bank, 2, true), words = G.shuffled([...drawn, ...least(m.bank.filter(w => !drawn.includes(w)), 4)], r);
+    for (let i = 0; i < total(m); i++) {
+      const drawn = least(m.bank, n, true), words = G.shuffled([...drawn, ...least(m.bank.filter(w => !drawn.includes(w)), 6 - n)], r);
       words.forEach(w => used.get(w)[0]++); drawn.forEach(w => used.get(w)[1]++);
       out.push({ words, targets: drawn.map(w => words.indexOf(w)) });
     }
@@ -29,34 +47,42 @@
   }
 
   /* first 可指定首轮词组，avoid 为上一局用过的词组，尽量排到后面。
-     双人局另可给 cap（每幅最多几件）和 bank（玩家自己写的词）。 */
-  function create({ mode, seed, pace = 1, head = 0, first, avoid = [], cap, bank }) {
+     双人局另可给 cap（每幅最多几件）和 bank（玩家自己写的词）；聚会局要给 names（按座次）和 laps（每人画几幅），也可给 bank。 */
+  function create({ mode, seed, pace = 1, head = 0, first, avoid = [], cap, bank, names, laps }) {
     const all = G.shuffled(W.GROUPS.map((_, i) => i), G.rng(seed ^ 0x5bd1e995));
     let order = [...all.filter(i => !avoid.includes(i)), ...all.filter(i => avoid.includes(i))];
     if (first !== undefined) order = [first, ...order.filter(i => i !== first)];
-    return { v: VERSION, mode, seed: seed >>> 0, pace, head, groups: order.slice(0, ROUNDS), rounds: [], ...cap && { cap }, ...bank && { bank } };
+    const m = { v: VERSION, mode, seed: seed >>> 0, pace, head, groups: [], rounds: [], ...cap && { cap }, ...bank && { bank }, ...names && { names, laps } };
+    m.groups = Array.from({ length: total(m) }, (_, i) => order[i % order.length]); // 只有聚会局会长到要重复用词组
+    return m;
+  }
+  /* 聚会局第 k 幅要画的词号。词组第二次出现时，换一个没画过的。 */
+  function partyTarget(m, k) {
+    const at = j => Math.floor(G.rng(m.seed + j * 7919)() * 6), prev = m.groups.indexOf(m.groups[k]);
+    return prev === k ? at(k) : (at(prev) + 1 + at(k) % 5) % 6;
   }
   function optsOf(m, k) {
     let seed = m.seed; const r = G.rng(m.seed);
     for (let i = 0; i < k; i++) seed = Math.floor(r() * 4294967296);
-    return { seed, group: m.groups[k], round: k, pace: m.pace, head: m.head || 0, ...m.cap && { cap: m.cap }, ...m.bank && hands(m)[k] }; // 旧档没有 head，按不让时算
+    return { seed, group: m.groups[k], round: k, pace: m.pace, head: m.head || 0, ...m.cap && { cap: m.cap }, ...m.mode === 'party' && { people: m.names.length, targets: [partyTarget(m, k)] }, ...m.bank && hands(m)[k] }; // 旧档没有 head，按不让时算
   }
   /* 打开第 k 轮：有存档就重放，否则新开。重放不通过返回 null。 */
   function open(m, k) {
     const o = optsOf(m, k), saved = m.rounds[k];
     if (m.mode === 'duo') return D.createDuo({ ...o, saved });
+    if (m.mode === 'party') return P.createParty({ ...o, saved });
     return saved ? G.restore(o, saved) : G.createGame(o);
   }
-  /* 已揭晓各轮的逐轮得分与合计。双人两席得分总是相同。 */
+  /* 已揭晓各轮的逐轮得分与合计。双人两席得分总是相同。聚会局一幅算一轮。 */
   function standings(m) {
-    const n = m.mode === 'duo' ? 2 : 3, rows = [];
+    const n = m.mode === 'party' ? m.names.length : m.mode === 'duo' ? 2 : 3, rows = [];
     m.rounds.forEach((_, k) => {
       const g = open(m, k); if (g.phase !== 'reveal') return;
       const v = g.view(0);
-      rows.push({ k, groupName: v.groupName, scores: m.mode === 'duo' ? [v.hits, v.hits] : v.score.seats.map(s => s.total) });
+      rows.push({ k, groupName: v.groupName, scores: m.mode === 'party' ? v.scores : m.mode === 'duo' ? [v.hits, v.hits] : v.score.seats.map(s => s.total) });
     });
     const totals = Array.from({ length: n }, (_, i) => rows.reduce((a, r) => a + r.scores[i], 0)), best = Math.max(...totals);
-    return { rows, totals, winners: totals.flatMap((t, i) => t === best ? [i] : []), done: rows.length === ROUNDS };
+    return { rows, totals, winners: totals.flatMap((t, i) => t === best ? [i] : []), done: rows.length === total(m) };
   }
   /* 双人默契挑战的称号：整局十次机会，按猜中次数评。next 为再上一级，已到顶则为空。 */
   const BONDS = [{ min: 10, name: '最佳拍档' }, { min: 8, name: '心有灵犀' }, { min: 6, name: '默契搭档' }, { min: 0, name: '默契养成中' }];
@@ -64,11 +90,16 @@
   /* 存档能否完整重放。 */
   function valid(m) {
     try {
-      if (!m || m.v !== VERSION || !['solo', 'duo'].includes(m.mode) || ![1, 2].includes(m.pace) || !G.HEADS.includes(m.head || 0) || !Number.isInteger(m.seed)) return false;
-      if (m.groups.length !== ROUNDS || new Set(m.groups).size !== ROUNDS || !m.groups.every(i => W.GROUPS[i])) return false;
-      if ((m.cap || m.bank) && m.mode !== 'duo' || m.cap !== undefined && m.cap !== FEW) return false;
+      if (!m || m.v !== VERSION || !['solo', 'duo', 'party'].includes(m.mode) || ![1, 2].includes(m.pace) || !G.HEADS.includes(m.head || 0) || !Number.isInteger(m.seed)) return false;
+      if (m.mode === 'party') {
+        if (!Array.isArray(m.names) || m.names.length < CROWD.min || m.names.length > CROWD.max || ![1, 2].includes(m.laps) || m.cap !== undefined || m.head) return false;
+        const p = parseNames(m.names); if (p.error || p.names.some((s, i) => s !== m.names[i])) return false;
+      } else if (m.names !== undefined || m.laps !== undefined) return false;
+      const n = total(m);
+      if (m.groups.length !== n || new Set(m.groups).size !== Math.min(n, W.GROUPS.length) || !m.groups.every(i => W.GROUPS[i])) return false;
+      if ((m.cap || m.bank) && m.mode === 'solo' || m.cap !== undefined && m.cap !== FEW) return false;
       if (m.bank !== undefined) { const p = parseBank(m.bank.join(' ')); if (p.error || p.words.length !== m.bank.length) return false; }
-      if (!m.rounds.length || m.rounds.length > ROUNDS) return false;
+      if (!m.rounds.length || m.rounds.length > n) return false;
       return m.rounds.every((_, k) => { const g = open(m, k); return g && (k === m.rounds.length - 1 || g.phase === 'reveal'); });
     } catch { return false; }
   }
@@ -97,7 +128,7 @@
       }
     };
   }
-  const api = { FEW, BANK, parseBank, hands, bond, ROUNDS, KEY, create, optsOf, open, standings, valid, createStore };
+  const api = { FEW, BANK, CROWD, NICK, total, parseNames, packBank, unpackBank, parseBank, hands, bond, ROUNDS, KEY, create, optsOf, open, standings, valid, createStore };
   root.QH = Object.assign(root.QH || {}, { match: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
