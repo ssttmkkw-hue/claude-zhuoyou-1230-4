@@ -1,21 +1,21 @@
 /* 备份与搬家：把画册、成绩这些记录变成一段文字，在另一台手机上合进来。纯函数，不碰存储。
    只增不减：合并时本机已有的优先，所以同一份合两次、合错了旧的一份，都不会丢东西。
-   data 为 { album, daily, best, book, bank, names, match, dash, golf, golfhard }，外来的一律先过 clean。 */
+   data 为 { album, daily, best, book, bank, names, match, dash, golf, golfhard, mates, pair }，mates 是默契册，pair 是双人局的名字；外来的一律先过 clean。 */
 (function (root) {
   'use strict';
-  const QH = root.QH || {}, B = QH.album || require('./album.js'), Y = QH.diary || require('./diary.js'), T = QH.teach || require('./teach.js'), M = QH.match || require('./match.js'), G = QH.game || require('./game.js'), H = QH.dash || require('./dash.js'), O = QH.golf || require('./golf.js');
-  const APP = 'quhua', VERSION = 1;
+  const QH = root.QH || {}, B = QH.album || require('./album.js'), Y = QH.diary || require('./diary.js'), T = QH.teach || require('./teach.js'), M = QH.match || require('./match.js'), G = QH.game || require('./game.js'), H = QH.dash || require('./dash.js'), O = QH.golf || require('./golf.js'), E = QH.pact || require('./pact.js');
+  const APP = 'quhua', VERSION = 1, PAGES = 5;
   const plain = o => o && typeof o === 'object' && !Array.isArray(o) ? o : {};
   function clean(d) {
     d = plain(d); const daily = Y.tidy(d.daily);
     const best = Object.fromEntries(Object.entries(plain(d.best)).filter(([k, b]) => { const p = /^(\d+)x[12]k?$/.exec(k); return p && G.HEADS.includes(+p[1]) && b && Number.isInteger(b.score) && b.score >= -4 * M.ROUNDS && b.score <= 5 * M.ROUNDS; }).map(([k, b]) => [k, { score: b.score, seed: b.seed >>> 0 }]));
-    const names = (Array.isArray(d.names) ? d.names : []).slice(0, M.CROWD.max).map(s => typeof s === 'string' ? [...s.replace(/\s+/g, '')].slice(0, M.CROWD.len).join('') : '');
+    const called = (l, max) => (Array.isArray(l) ? l : []).slice(0, max).map(s => typeof s === 'string' ? [...s.replace(/\s+/g, '')].slice(0, M.CROWD.len).join('') : ''), names = called(d.names, M.CROWD.max), pair = called(d.pair, 2);
     const bank = typeof d.bank === 'string' ? d.bank.slice(0, M.BANK.max * (M.BANK.len + 2)) : '';
-    return { album: B.tidy(d.album), daily, best, book: T.tidy(d.book), bank, names, match: M.valid(d.match) ? d.match : null, dash: H.tidy(d.dash), golf: O.best(d.golf), golfhard: O.best(d.golfhard) };
+    return { album: B.tidy(d.album), daily, best, book: T.tidy(d.book), bank, names, match: M.valid(d.match) ? d.match : null, dash: H.tidy(d.dash), golf: O.best(d.golf), golfhard: O.best(d.golfhard), mates: E.tidy(d.mates), pair };
   }
-  /* brief 为真时不带往日那些局的画，短得多，适合复制成文字。 */
+  /* brief 为真时不带往日那些局的画，默契册也只带最近几局，短得多，适合复制成文字。 */
   function pack(data, day, brief) {
-    const d = clean(data); if (brief) d.daily = { ...d.daily, games: {} };
+    const d = clean(data); if (brief) { d.daily = { ...d.daily, games: {} }; d.mates = d.mates.slice(-PAGES); }
     return JSON.stringify({ app: APP, v: VERSION, day, ...d });
   }
   /* 读一份备份。前后夹着别的字也认；不完整或不是备份，带 error。 */
@@ -38,10 +38,11 @@
     n.bank = bank !== a.bank ? 1 : 0; n.names = names !== a.names && names.some(Boolean) ? 1 : 0; n.match = match && !a.match ? 1 : 0;
     const dash = b.dash && (!a.dash || b.dash.score > a.dash.score) ? b.dash : a.dash; n.dash = dash !== a.dash ? 1 : 0;
     const less = k => { const v = b[k] && (!a[k] || b[k] < a[k]) ? b[k] : a[k]; n[k] = v !== a[k] ? 1 : 0; return v; }, golf = less('golf'), golfhard = less('golfhard'); // 越小越好
-    return { data: { album, daily, best, book, bank, names, match, dash, golf, golfhard }, news: n };
+    const { list: mates, n: pages } = E.merge(a.mates, b.mates), pair = a.pair.some(Boolean) ? a.pair : b.pair; n.mates = pages; n.pair = pair !== a.pair && pair.some(Boolean) ? 1 : 0;
+    return { data: { album, daily, best, book, bank, names, match, dash, golf, golfhard, mates, pair }, news: n };
   }
   /* 多了什么，逐条说出来；没有新东西就是空的。 */
-  const tell = n => [n.album && `画册多 ${n.album} 幅`, n.better && `画册有 ${n.better} 幅换成没有人认错的`, n.days && `每日一题多 ${n.days} 天的成绩`, !n.days && n.games && `每日一题补回 ${n.games} 天的画`, n.best && `${n.best} 档最好成绩更高`, n.dash && '看图连猜的最好成绩', n.golf && '省着画的最好成绩', n.golfhard && '省着画挑剔档的最好成绩', n.book && `教过机器的画法多 ${n.book} 幅`, n.bank && '自己写的词', n.names && '聚会的名字', n.match && '最近的一局'].filter(Boolean);
+  const tell = n => [n.album && `画册多 ${n.album} 幅`, n.better && `画册有 ${n.better} 幅换成没有人认错的`, n.days && `每日一题多 ${n.days} 天的成绩`, !n.days && n.games && `每日一题补回 ${n.games} 天的画`, n.best && `${n.best} 档最好成绩更高`, n.dash && '看图连猜的最好成绩', n.golf && '省着画的最好成绩', n.golfhard && '省着画挑剔档的最好成绩', n.book && `教过机器的画法多 ${n.book} 幅`, n.bank && '自己写的词', n.names && '聚会的名字', n.mates && `默契册多 ${n.mates} 局`, n.pair && '双人局的名字', n.match && '最近的一局'].filter(Boolean);
   const api = { clean, pack, read, merge, tell };
   root.QH = Object.assign(root.QH || {}, { backup: api });
   if (typeof module !== 'undefined') module.exports = api;

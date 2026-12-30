@@ -139,12 +139,12 @@
   }
 
   /* first 可指定首轮词组，avoid 为近来玩过的词组，由远到近；没玩过的先出，不够再从最久没玩的补。
-     双人和聚会局另可给 cap（每幅最多几件）、kit（每轮只给两种图元）或 mix（每轮换一种限制），以及 bank（玩家自己写的词）；聚会局要给 names（按座次）和 laps（每人画几幅），也可给 relay（两人接力）。单人局可给 kit（每轮只给三种图元）和 book（教过机器的画法）。 */
+     双人和聚会局另可给 cap（每幅最多几件）、kit（每轮只给两种图元）或 mix（每轮换一种限制），以及 bank（玩家自己写的词）；双人局写了名字就给 names；聚会局要给 names（按座次）和 laps（每人画几幅），也可给 relay（两人接力）。单人局可给 kit（每轮只给三种图元）和 book（教过机器的画法）。 */
   function create({ mode, seed, pace = 1, head = 0, first, avoid = [], cap, kit, mix, bank, names, laps, relay, book }) {
     const all = G.shuffled(W.GROUPS.map((_, i) => i), G.rng(seed ^ 0x5bd1e995));
     let order = [...all.filter(i => !avoid.includes(i)), ...new Set(avoid.filter(i => W.GROUPS[i]))];
     if (first !== undefined) order = [first, ...order.filter(i => i !== first)];
-    const m = { v: VERSION, mode, seed: seed >>> 0, pace, head, groups: [], rounds: [], ...cap && { cap }, ...bank && { bank }, ...kit && { kit: true }, ...mix && { mix: true }, ...names && { names, laps }, ...relay && { relay: true }, ...mode === 'solo' && { look: 1 } };
+    const m = { v: VERSION, mode, seed: seed >>> 0, pace, head, groups: [], rounds: [], ...cap && { cap }, ...bank && { bank }, ...kit && { kit: true }, ...mix && { mix: true }, ...names && { names }, ...laps && { laps }, ...relay && { relay: true }, ...mode === 'solo' && { look: 1 } };
     m.groups = Array.from({ length: total(m) }, (_, i) => order[i % order.length]); // 题库若比一局的幅数少，才会重复用词组
     const taught = book && mode === 'solo' ? lessons(book, m.groups) : []; if (taught.length) m.taught = taught;
     return m;
@@ -187,7 +187,8 @@
       if (m.mode === 'party') {
         if (!Array.isArray(m.names) || m.names.length < CROWD.min || m.names.length > CROWD.max || ![1, 2].includes(m.laps) || m.head || m.relay && m.names.length < CROWD.relay) return false;
         const p = parseNames(m.names); if (p.error || p.names.some((s, i) => s !== m.names[i])) return false;
-      } else if (m.names !== undefined || m.laps !== undefined || m.relay !== undefined) return false;
+      } else if (m.laps !== undefined || m.relay !== undefined) return false;
+      else if (m.names !== undefined && !(m.mode === 'duo' && Array.isArray(m.names) && m.names.length === 2 && (p => !p.error && p.names.every((s, i) => s === m.names[i]))(parseNames(m.names)))) return false; // 双人局写了名字才有
       if (m.daily !== undefined && !((d, s) => d && m.mode === 'solo' && !m.kit && m.head === d.head && m.pace === d.pace && m.seed === d.seed && m.look === d.look && s(m.groups) === s(d.groups))(daily(String(m.daily)), String)) return false;
       if (m.late !== undefined && !(m.late === true && m.daily)) return false; // 过后补做的每日一题
       if (m.look !== undefined && !(m.look === 1 && m.mode === 'solo')) return false; // 用哪一份简笔画法认；早先的局没有

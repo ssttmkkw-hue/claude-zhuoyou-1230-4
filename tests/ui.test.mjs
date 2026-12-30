@@ -465,6 +465,32 @@ try {
   /* 打完一局双人（每幅画两件，全猜中），返回存档。 */
   const wholeDuo = (o, pic) => { const d = M.create({ mode: 'duo', seed: 8, ...o }); for (let k = 0; k < 5; k++) { const g = M.open(d, k), own = {}; while (g.turn().stage === 'draw') { const { seat } = g.turn(), r = g.recorder(seat), v = r.view(0); own[seat] = v.target; r.act(0, { type: 'start' }); for (const [i, p] of pic.entries()) r.act(0, { type: 'add', ...p, ...v.kit && { shape: v.kit[i] } }, 500 + i); r.act(0, { type: 'finish' }, 900); } while (g.turn().stage === 'guess') { const { seat } = g.turn(); g.guess(seat, own[1 - seat]); } d.rounds[k] = g.save(); } return d; };
   const PIC = [{ shape: 'circle', x: 3, y: 3, size: 3, rot: 0 }, { shape: 'tri', x: 3, y: 1, size: 2, rot: 0 }];
+  await step('默契册：双人写名字，打完收进来，考考我们，翻旧画，存图，删掉', async () => {
+    const size = (w, h) => cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }), E = need('../js/pact.js'), leaves = () => js(`JSON.parse(localStorage.getItem('quhua.mates')||'[]').length`), press = async s => { await sleep(520); await tap(s); };
+    await open('?seed=5&group=2'); await tap('[name=mode][value=duo]'); assert.equal(await js(`!!document.querySelector('#mates')`), false); for (const [i, t] of [[0, '小明'], [1, '小明']]) { await tap('#pair-' + i); await cdp('Input.insertText', { text: t }); }
+    assert.match(await text(), /有两个人都叫“小明”/); assert.equal(await js(`document.querySelector('#go').disabled`), true); await layout('双人名字', true); await js(`document.querySelector('#pair-1').select()`); await cdp('Input.insertText', { text: '欧阳阿花' }); await shot('320-90双人名字');
+    await tap('#go'); assert.match(await text(), /请交给\s*● 小明/); assert.deepEqual(JSON.parse(await js(`localStorage.getItem('${M.KEY}')`)).names, ['小明', '欧阳阿花']);
+    /* 最后一轮只差一次猜词，猜完要自动收进来 */
+    const d = wholeDuo({ names: ['小明', '欧阳阿花'], bank: undefined }, PIC), last = d.rounds[4].guesses[1], half = { ...d, rounds: [...d.rounds.slice(0, 4), { ...d.rounds[4], guesses: d.rounds[4].guesses.map((g, i) => i === 0 ? null : g) }] }; assert.ok(M.valid(half));
+    await js(`localStorage.setItem('${M.KEY}',${JSON.stringify(JSON.stringify(half))})`); await open('?', true); assert.deepEqual(await js(`[0,1].map(i=>document.querySelector('#pair-'+i).value)`), ['小明', '欧阳阿花']); await tap('#resume-match'); await press('#take'); assert.equal(await leaves(), 0); await tap(`[data-word="${d.rounds[4].guesses[0]}"]`); await press('#submit'); assert.match(await text(), /这一轮猜中 2\/2/); assert.equal(await leaves(), 1);
+    await open('?', true); await tap('#resume-match'); assert.equal(await leaves(), 1, '刷新不重复收'); assert.match(await text(), /你们一起玩的第 1 局/); await layout('总榜有考考我们', true); await shot('320-91总榜');
+    await press('#vote'); await press('[data-star="2"]'); assert.equal(await js(`JSON.parse(localStorage.getItem('quhua.mates'))[0].s`), 2);
+    const rec = E.of({ ...d, star: { k: 1, seat: 0 } }, '20261231'), qs = E.quiz(rec); assert.equal(qs.length, 5);
+    for (const [w, h] of [[320, 454], [320, 568], [390, 844], [1280, 800]]) {
+      await size(w, h); await press('#recall');
+      for (const [k, q] of qs.entries()) {
+        assert.ok((await text()).includes(q.ask)); assert.equal(await js(`document.querySelectorAll('#film path').length`), q.pieces.length); await layout(`考考我们 ${w}×${h} ${q.kind}`); if (w !== 1280 || !k) await shot(`${w}x${h}-92考-${q.kind}`); await tap('#submit'); assert.ok((await text()).includes(q.ask), '没答不能走'); await sleep(320);
+        const i = k ? q.answer : (q.answer + 1) % q.options.length; await tap(`[data-option="${i}"]`); await tap(`[data-option="${q.answer}"]`); assert.match(await js(`document.querySelector('#ask').textContent`), k ? /^✓ 对了/ : /^✗ 不对/); assert.equal(await js(`document.querySelectorAll('#film path').length`), q.all.length); await layout(`答完 ${w}×${h}`); if (!k) await shot(`${w}x${h}-93答错`); await tap('#submit');
+      }
+      assert.match(await text(), /记得 4\/5/); await layout('考完', true); if (w < 400) await shot(`${w}x${h}-94考完`); await press('#back'); assert.match(await text(), /最佳拍档/);
+    }
+    await size(320, 568); const more = E.of(wholeDuo({ seed: 9 }, PIC), '20251224'); await js(`localStorage.setItem('quhua.mates',JSON.stringify([${JSON.stringify(more)},...JSON.parse(localStorage.getItem('quhua.mates'))]))`);
+    await press('#mates'); assert.match(await text(), /和谁一起[^]*一起玩了 1 局，10 次里猜中 10 次/); await layout('默契册', true); await shot('320-95默契册'); await js(`document.querySelectorAll('[name=crew]')[1].click()`); assert.match(await text(), /2025年12月24日/); await js(`document.querySelectorAll('[name=crew]')[0].click()`);
+    await press('[data-leaf]'); assert.equal(await js(`document.querySelectorAll('.gallery svg').length`), 10); assert.match(await text(), /★ /); await layout('翻看一局', true); await shot('320-96翻看一局'); await press('#poster'); await sleep(200); await layout('旧局战绩图', true); const r = await js(`(()=>{const i=document.querySelector('.poster');return [i.alt,i.src]})()`); assert.match(r[0], /小明画，猜中了/); writeFileSync(path.join(SHOTS, '战绩图-默契册.png'), Buffer.from(r[1].split(',')[1], 'base64')); await tap('#posterbox [data-close]');
+    await tap('#back'); await press('#revisit'); assert.match(await text(), /旧画重猜 1\/5/); await layout('旧画重猜'); for (let k = 0; k < 5; k++) { await sleep(320); await tap('[data-option="0"]'); await tap('#submit'); } await layout('重猜完', true); await press('#again'); assert.match(await text(), /旧画重猜 1\/5/);
+    await open('?', true); await tap('#mates'); await press('[data-leaf]'); await press('#drop'); assert.equal(await leaves(), 2, '删掉要点两次'); await tap('#drop'); assert.equal(await leaves(), 1); assert.match(await text(), /玩家一和玩家二/); await press('[data-leaf]'); await press('#drop'); await tap('#drop'); assert.equal(await js(`!!document.querySelector('#go')&&!document.querySelector('#mates')`), true, '删光回首页');
+    await js(`localStorage.setItem('quhua.pair','["<b>x","y"]')`); await open('?', true); assert.equal(await js(`document.querySelector('#pair-0').value`), '<b>x'); await tap('[name=mode][value=duo]'); await tap('#go'); if (await js(`!!document.querySelector('#go')`)) await tap('#go'); assert.match(await text(), /请交给\s*● <b>x/);
+  });
   await step('限定图元：双人选了以后，看词页写明给哪两种，别的点不动也拖不动，刷新后选项还在', async () => {
     await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 2, mobile: true }); await open('?seed=5&group=2'); await tap('[name=mode][value=duo]'); await tap('[name=cap][value=kit]'); await layout('限定图元设置', true); await js(`document.querySelector('#cap-title').scrollIntoView({block:'start'})`); await shot('320-70限定图元设置'); await tap('#go'); await sleep(520); await tap('#take');
     const kit = M.kitOf({ seed: 5 }, 0), name = s => need('../js/shapes.js').SHAPES[s].name; assert.match(await text(), new RegExp(`只给${kit.map(name).join('和')}两种图元`)); await layout('限定看词', true); await draw();
@@ -692,7 +718,7 @@ try {
   });
   await step('整个网断了：打开过一次就能再打开，能玩完一轮；有网时拿的是最新的', async () => {
     await open('?seed=7&group=0'); await js(`navigator.serviceWorker.ready.then(()=>1)`); for (let i = 0; i < 100 && !await js(`!!navigator.serviceWorker.controller`); i++) await sleep(50);
-    const kept = await js(`caches.open('quhua-1').then(c=>c.keys()).then(k=>k.length)`); assert.equal(kept, 29);
+    const kept = await js(`caches.open('quhua-1').then(c=>c.keys()).then(k=>k.length)`); assert.equal(kept, 30);
     down = true; server.closeAllConnections(); try { await cdp('Network.clearBrowserCache'); await open('?seed=8&group=0', true); await tap('#go'); await draw(); await tap('[data-tool=tri]'); await tapCell(2.5, 2.5); await toResult(); assert.match(await text(), /甲画的是/); } finally { down = false; }
     await js(`caches.open('quhua-1').then(c=>c.put(new URL('css/style.css',location.href).href,new Response('旧的',{headers:{'content-type':'text/css'}})))`); await open('?seed=9&group=0', true); assert.ok(await js(`document.styleSheets[0].cssRules.length`) > 50, '不该拿存着的旧文件'); await sleep(200); assert.notEqual(await js(`caches.open('quhua-1').then(c=>c.match(new URL('css/style.css',location.href).href)).then(r=>r.text())`), '旧的');
   });

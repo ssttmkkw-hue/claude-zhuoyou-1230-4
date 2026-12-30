@@ -368,3 +368,9 @@ dialog::backdrop{background:#17263aa6}
 .burst svg{position:absolute;left:50%;top:50%;width:30px;margin:-15px;opacity:0;animation:fly 1.2s cubic-bezier(.15,.7,.4,1) var(--d) both}
 @keyframes fly{0%{transform:none;opacity:1}60%{opacity:1}100%{transform:translate(var(--x),calc(var(--y) + 26vh)) rotate(var(--r));opacity:0}}
 @media (prefers-reduced-motion:reduce){.spark,.combo,.face.good{animation:none!important}.finish.hold i{transition-timing-function:steps(4)}}
+
+/* 默契册和“还记得吗” */
+.flip{transform:rotate(180deg)}
+.leaf{width:100%;text-align:left;border-color:var(--rule);font-weight:400;flex:none}.leaf>span{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}.leaf b{font-size:18px}.leaf small{font-size:14px;color:var(--soft)}
+[data-recall] .pick[aria-disabled=true]:not(.right):not(.wrong){opacity:.5}[data-recall] #ask{font-size:17px;color:var(--ink)}
+[data-recall] .picks{grid-template-columns:1fr 1fr}[data-recall] .veil{font-size:72px}
