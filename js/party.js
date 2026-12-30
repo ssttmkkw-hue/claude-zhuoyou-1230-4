@@ -8,6 +8,14 @@
   const G = root.QH && root.QH.game || require('./game.js');
   const EARLY = 2, LATE = 1, WRONG = -1;
 
+  /* 接力时每件图元是谁放的：看上一件是谁放的，下一件就归另一位；拿掉或撤销最后一件，便又轮到放它的人。返回 { by: 图元号 → 席位, turn: 现在轮到谁 }。 */
+  function creditsOf(rec, drawers) {
+    const by = {}, next = ps => ps.length ? drawers.find(s => s !== by[ps[ps.length - 1].id]) : drawers[0];
+    let before = [];
+    for (const ps of rec.frames(0)) { for (const p of ps) if (!(p.id in by)) by[p.id] = next(before); before = ps; }
+    return { by, turn: next(before) };
+  }
+
   /* opts.people 为人数，opts.round 为第几幅，画的人按座次轮流；opts.targets 为 [要画的词号]。 */
   function createParty(opts) {
     const { people, round = 0, targets, saved, relay } = opts, drawer = round % people, answer = targets[0];
@@ -17,13 +25,7 @@
     const worth = t => t < limit / 2 ? EARLY : LATE;
     const solved = () => guesses.some(g => g.word === answer), closed = () => solved() || guesses.length === people - drawers.length;
 
-    /* 接力时每件图元是谁放的：看上一件是谁放的，下一件就归另一位；拿掉或撤销最后一件，便又轮到放它的人。返回 { by: 图元号 → 席位, turn: 现在轮到谁 }。 */
-    function credits() {
-      const by = {}, next = ps => ps.length ? drawers.find(s => s !== by[ps[ps.length - 1].id]) : drawer;
-      let before = [];
-      for (const ps of relay ? rec.frames(0) : []) { for (const p of ps) if (!(p.id in by)) by[p.id] = next(before); before = ps; }
-      return { by, turn: relay ? next(before) : drawer };
-    }
+    const credits = () => relay ? creditsOf(rec, drawers) : { by: {}, turn: drawer };
     /* 给图元标上是谁放的；一个人画时原样返回。 */
     const tag = (ps, by = credits().by) => relay ? ps.map(p => ({ ...p, by: by[p.id] })) : ps;
 
@@ -68,7 +70,7 @@
     }
     return { recorder: rec, secret: () => answer, barred, guess, worth, view, save, film: () => { const f = rec.film(0), { by } = credits(); return f && f.map(x => ({ ...x, pieces: tag(x.pieces, by) })); }, tag, turn: () => credits().turn, drawer, drawers, round, get phase() { return rec.phase; } };
   }
-  const api = { createParty, EARLY, LATE, WRONG };
+  const api = { createParty, creditsOf, EARLY, LATE, WRONG };
   root.QH = Object.assign(root.QH || {}, { party: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

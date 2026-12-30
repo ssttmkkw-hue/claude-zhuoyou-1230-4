@@ -26,8 +26,13 @@ svg{display:block}
 .page h2{font-size:24px;line-height:1.25}
 .note{color:var(--soft);font-size:14px}
 .rules{padding-left:1.4em}.rules li{margin:6px 0}
-.title{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.hero{width:96px;flex:none;background:var(--paper);border-radius:8px}
+.title{position:relative;flex:none;display:grid;grid-template-columns:1fr auto;align-items:end;gap:8px;background:var(--go);border-radius:16px;padding:14px 12px 0 14px;overflow:hidden}
+.title>div:first-child{padding-bottom:14px}.title h1{font-size:clamp(34px,10.4vw,44px);white-space:nowrap}.title p{margin-top:6px;font-size:15px;line-height:1.35}
+.scene{display:grid;grid-template-columns:auto auto;align-items:end;gap:4px}.scene .face{width:clamp(48px,15vw,64px)}.scene .fill,.tile .fill{fill:var(--paper);fill-opacity:1}.scene .face .fill:first-child{fill:var(--paper)}
+.scene span{margin-bottom:-6px}.scene .sun{grid-column:1/-1;justify-self:end;width:38px}.scene .sun .ink,.tile .ink{stroke-width:.34}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;flex:none}
+.tile{display:grid;grid-template-columns:36px 1fr;align-items:center;gap:8px;min-height:62px;padding:6px 8px;text-align:left;min-width:0}.tile svg{width:36px}.tile b{display:block;font-size:17px;line-height:1.25;white-space:nowrap}.tile small{display:block;font-size:12px;line-height:1.3;color:var(--soft)}
+@media (max-width:359px){.tile{grid-template-columns:28px 1fr;gap:6px;padding:6px}.tile svg{width:28px}.tile b{font-size:16px}}
 .words{display:grid;grid-template-columns:1fr 1fr;gap:8px;list-style:none}
 .word{display:flex;align-items:center;gap:8px;min-height:48px;padding:0 12px;border-radius:10px;background:var(--paper);font-size:18px}
 .word b{font-size:20px;min-width:1em}
@@ -341,7 +346,6 @@ dialog::backdrop{background:#17263aa6}
 .facts{list-style:none;margin:0;padding:0;display:grid;gap:2px}
 
 /* 看图连猜 */
-.dashkey{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;flex:none}.dashkey b{font-size:18px}.dashkey small{font-size:14px;color:var(--soft)}
 .hearts{font-size:22px;color:#a01818;letter-spacing:2px}.hearts i{font-style:normal}#score{font-size:24px;font-variant-numeric:tabular-nums}
 .fuse{height:8px;flex:none;border-radius:4px;background:var(--paper);overflow:hidden}.fuse i{display:block;height:100%;background:var(--ink);transform-origin:left}.fuse .late,.fuse i.late{background:#a01818}
 .rush #tip{text-align:center;min-height:1.45em;font-size:17px}.rush #tip.yes{color:var(--s2);font-weight:700}.rush #tip.no{color:#a01818;font-weight:700}
@@ -351,6 +355,13 @@ dialog::backdrop{background:#17263aa6}
 .tally b{font-size:64px;line-height:1;font-weight:900;font-variant-numeric:tabular-nums}
 @media (max-height:567px){.guess.rush .big{width:min(100%,max(140px,100dvh - 308px))}}
 @media (min-width:900px) and (min-height:600px){.guess.rush .big{width:min(100%,calc(100dvh - 130px))}.rush>.fuse{grid-column:1/-1}.rush #tip,.rush .picks,.rush #on{grid-column:2}.rush #on{align-self:start}}
+
+/* 省着画 */
+.jury{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:6px}.jury p{display:grid;grid-template-columns:38px 1fr;gap:6px;align-items:center;background:var(--paper);border-radius:10px;padding:3px 6px;min-width:0;min-height:44px}
+.jury .face{width:38px}.jury b{display:block;font-size:14px;line-height:1.2}.jury span{font-size:13px;line-height:1.25;overflow-wrap:anywhere}.jury span,.jury b{color:var(--ink)}
+@media (min-height:760px){.jury p{grid-template-columns:64px 1fr;min-height:76px}.jury .face{width:64px}.jury b{font-size:17px}.jury span{font-size:15px}}
+.putt .time{font-size:17px;white-space:nowrap}.look figcaption{line-height:1.35}.looks.golfed{grid-template-columns:repeat(auto-fit,minmax(90px,1fr))}
+.rush #lives b{font-size:20px;font-variant-numeric:tabular-nums}
 
 /* 庆祝 */
 .burst{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:9}

@@ -8,7 +8,7 @@
   const A = root.QH && root.QH.ai || require('./ai.js');
   const L = root.QH && root.QH.looks || require('./looks.js');
   const S = root.QH && root.QH.shapes || require('./shapes.js');
-  const LIVES = 3, SIZE = 16, WORDS = 6, VERSION = 1, EARLY = 2, LATE = 1; // SIZE 只用前十六组，以后加了词组，旧链接的题也不变
+  const LIVES = 3, SIZE = 16, WORDS = 6, VERSION = 1, EARLY = 2, LATE = 1, CALM = 12; // SIZE 只用前十六组，以后加了词组，旧链接的题也不变
   const upTo = n => Array.from({ length: n }, (_, i) => i);
   const orderOf = (seed, lap) => G.shuffled(upTo(SIZE), G.rng((seed ^ 0x2545f491) + lap * 7919));
   const flip = ps => ps.map(p => S.clamp({ ...p, x: S.GRID - p.x, rot: (360 - p.rot) % 360 }));
@@ -22,21 +22,24 @@
     const pieces = back ? turned.slice().reverse() : turned, gap = Math.max(600, 1500 - 40 * k), rest = Math.max(2500, 7000 - 200 * k);
     return { group, groupName: g.name, words: g.words.map(w => w.name), answer, pieces, gap, limit: gap * (pieces.length - 1) + rest };
   }
-  function create(seed) {
-    let k = 0, q = ask(seed, 0), told = null, lives = LIVES, score = 0, hits = 0, chain = 0, top = 0; const missed = [];
+  /* calm 为真是练习：不限时，也不丢心，看满 CALM 幅结束，不算成绩。 */
+  function create(seed, calm) {
+    const pose = i => ({ ...ask(seed, i), ...calm && { limit: Infinity } });
+    let k = 0, q = pose(0), told = null, lives = LIVES, score = 0, hits = 0, chain = 0, top = 0; const missed = [];
     const seen = t => Math.min(q.pieces.length, 1 + Math.floor(Math.max(0, t) / q.gap));
     /* word 为 null 表示时间到。没看全就猜中多得一分。 */
     function settle(word, t) {
       const hit = word === q.answer, n = seen(t), early = hit && n < q.pieces.length, gain = hit ? early ? EARLY : LATE : 0;
-      if (hit) { hits++; score += gain; top = Math.max(top, ++chain); } else { chain = 0; lives--; missed.push({ words: q.words, answer: q.answer, said: word, pieces: q.pieces }); }
+      if (hit) { hits++; score += gain; top = Math.max(top, ++chain); } else { chain = 0; if (!calm) lives--; missed.push({ words: q.words, answer: q.answer, said: word, pieces: q.pieces }); }
       told = { hit, early, gain, word, seen: n, answer: q.answer }; return told;
     }
+    const over = () => !!told && (calm ? k >= CALM - 1 : !lives);
     return {
-      seed, view: t => ({ k, groupName: q.groupName, words: q.words, pieces: q.pieces.slice(0, told ? undefined : seen(t)), all: q.pieces.length, left: Math.max(0, 1 - t / q.limit), told, lives, score, hits, chain, top, over: !lives && !!told, missed: missed.slice() }),
+      seed, calm: !!calm, view: t => ({ k, groupName: q.groupName, words: q.words, pieces: q.pieces.slice(0, told ? undefined : seen(t)), all: q.pieces.length, left: Math.max(0, 1 - t / q.limit), told, lives, score, hits, chain, top, over: over(), missed: missed.slice() }),
       /* 到了时限返回结果，没到返回 null。 */
       tick: t => told || t < q.limit ? null : settle(null, q.limit),
       guess: (w, t) => told || !Number.isInteger(w) || w < 0 || w >= WORDS || t >= q.limit ? null : settle(w, t),
-      next() { if (!told || !lives) return false; q = ask(seed, ++k); told = null; return true; }
+      next() { if (!told || over()) return false; q = pose(++k); told = null; return true; }
     };
   }
   const pack = (seed, score) => `#s=${VERSION}.${(seed >>> 0).toString(36)}.${score}`;
@@ -51,7 +54,7 @@
   const rank = score => RANKS.find(([n]) => score >= n)[1];
   /* 最好成绩。坏的当没有。 */
   const tidy = b => b && Number.isInteger(b.score) && b.score > 0 && b.score < 10000 && Number.isInteger(b.hits) && b.hits > 0 && b.hits <= b.score ? { score: b.score, hits: b.hits } : null;
-  const api = { LIVES, EARLY, LATE, ask, create, pack, unpack, rank, tidy };
+  const api = { LIVES, EARLY, LATE, CALM, ask, create, pack, unpack, rank, tidy };
   root.QH = Object.assign(root.QH || {}, { dash: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
