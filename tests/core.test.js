@@ -680,13 +680,13 @@ test('离线名单：和页面实际用到的文件一致，都在仓库里', ()
 /* ---- 第 18 轮：画谜、备份与搬家 ---- */
 const Q = require('../js/riddle.js'), P18 = require('../js/backup.js'), Y18 = require('../js/diary.js');
 test('画谜：96 个词的链接都能原样读回；坏链接、空画、没见过的词组都不收', () => {
-  const codes = new Set(); W.GROUPS.forEach((g, i) => g.words.forEach((w, k) => { const ps = A.toPieces(w.protos[0]), h = Q.pack(i, k, ps), r = Q.unpack(h); assert.equal(r.error, ''); assert.deepEqual([r.group, r.answer, r.words[k]], [i, k, w.name]); assert.equal(M.packPics([r.pieces]), M.packPics([ps])); codes.add((+h.split('.')[2] - k + 6) % 6); assert.equal(M.unpackDare(h), null); assert.equal(M.unpackBank(h), null); }));
-  assert.ok(codes.size > 3, '答案不能直接写在链接里'); const ok = Q.pack(0, 1, A.toPieces(W.GROUPS[0].words[1].protos[0]));
+  const codes = new Set(); W.GROUPS.forEach((g, i) => g.words.forEach((w, k) => { const ps = A.toPieces(w.protos[0]), h = Q.pack([{ group: i, word: k, pieces: ps }]), u = Q.unpack(h), r = u.list[0]; assert.deepEqual([u.error, u.list.length], ['', 1]); assert.deepEqual([r.group, r.answer, r.words[k]], [i, k, w.name]); assert.equal(M.packPics([r.pieces]), M.packPics([ps])); codes.add((+h.split('.')[2] - k + 6) % 6); assert.equal(M.unpackDare(h), null); assert.equal(M.unpackBank(h), null); }));
+  assert.ok(codes.size > 3, '答案不能直接写在链接里'); const ok = Q.pack([{ group: 0, word: 1, pieces: A.toPieces(W.GROUPS[0].words[1].protos[0]) }]);
   for (const bad of ['#g=', '#g=1', '#g=1.yard.0.0', '#g=1.yard.6.' + ok.split('.')[3], '#g=1.yard.0.??', ok + '.x', ok.slice(0, -1), ok + '_0']) assert.equal(Q.unpack(bad).error, '链接不完整', bad);
-  assert.match(Q.unpack(ok.replace('#g=1', '#g=2')).error, /版本不同/); assert.match(Q.unpack(ok.replace('yard', 'moon')).error, /新出的词组/); assert.equal(Q.unpack('#c=1'), null);
+  assert.match(Q.unpack(ok.replace('#g=1', '#g=9')).error, /版本不同/); assert.match(Q.unpack(ok.replace('yard', 'moon')).error, /新出的词组/); assert.equal(Q.unpack('#c=1'), null);
 });
 test('画谜：先看一件，猜错多露一件；第三次猜错揭晓；没揭晓前视图里没有答案和没露的画', () => {
-  const r = Q.unpack(Q.pack(0, 2, A.toPieces(W.GROUPS[0].words[2].protos[0]))), n = r.pieces.length, g = Q.create(r); assert.deepEqual([g.view().pieces.length, g.view().all, g.view().answer], [1, n, null]);
+  const r = Q.unpack(Q.pack([{ group: 0, word: 2, pieces: A.toPieces(W.GROUPS[0].words[2].protos[0]) }])).list[0], n = r.pieces.length, g = Q.create(r); assert.deepEqual([g.view().pieces.length, g.view().all, g.view().answer], [1, n, null]);
   assert.equal(g.guess(0).hit, false); assert.equal(g.view().pieces.length, 2); assert.equal(g.guess(0).ok, false); for (const w of [6, -1, .5, null]) assert.equal(g.guess(w).ok, false); assert.equal(g.view().left, 2); while (g.more()); assert.equal(g.view().seen, n); assert.equal(g.guess(2).hit, true); assert.equal(g.guess(1).ok, false); assert.deepEqual([g.view().done, g.view().hit, g.view().answer, g.view().seen], [true, true, 2, n]);
   const b = Q.create(r); [0, 1, 3].forEach(w => b.guess(w)); assert.deepEqual([b.view().done, b.view().hit, b.view().seen, b.view().pieces.length], [true, false, 3, n]); assert.equal(b.more(), false);
 });
@@ -703,4 +703,25 @@ test('备份：原样带走、只增不减、坏的丢开；同一份合两次�
   const kept = P18.merge(data, { ...more, bank: '别的', names: ['小红'], match: d1 }).data; assert.deepEqual([kept.bank, kept.names[0], kept.match.daily], ['一 二', '小明', '20261231']);
   for (const [t, why] of [['', /不是/], ['{"a":1}', /不是/], ['null', /不是/], [P18.pack(more, '20261231').slice(0, -9), /不完整/], ['{"app":"quhua","v":9}', /版本/]]) assert.match(P18.read(t).error, why, t);
   const junk = P18.read(JSON.stringify({ app: 'quhua', v: 1, day: '<b>', album: [{ g: 'yard', w: '<img>', p: pic(0) }], daily: { days: { x: 1, 20261230: '9' } }, best: { '0x1': { score: 999 }, '<b>': { score: 1 }, '5x1': { score: 1 } }, book: 3, bank: {}, names: [{}, 'a b c d e'], match: { v: 2 } })); assert.deepEqual(junk, { data: { album: [], daily: { days: {}, late: {}, games: {} }, best: {}, book: [], bank: '', names: ['', 'abcd'], match: null }, day: '', error: '' });
+});
+
+/* ---- 第 19 轮：一条链接几幅画谜、接着猜 ---- */
+const piece19 = (group, word) => ({ group, word, pieces: A.toPieces(W.GROUPS[group].words[word].protos[0]) });
+test('画谜：几幅装进一条链接能原样读回；第 18 轮发出的单幅旧链接照样能开；超过五幅、缺一段的不收', () => {
+  const all = [[0, 1], [3, 5], [0, 1], [15, 0], [7, 2]].map(([g, w]) => piece19(g, w));
+  for (const n of [2, 3, 5]) { const h = Q.pack(all.slice(0, n)), u = Q.unpack(h); assert.match(h, /^#g=2\./); assert.equal(u.error, ''); assert.deepEqual(u.list.map(r => [r.group, r.answer]), all.slice(0, n).map(r => [r.group, r.word])); assert.deepEqual(u.list.map(r => M.packPics([r.pieces])), all.slice(0, n).map(r => M.packPics([r.pieces]))); }
+  const two = Q.pack(all.slice(0, 2)), one = Q.pack(all.slice(0, 1));
+  for (const bad of [Q.pack([...all, all[0]]), two.slice(0, two.lastIndexOf('.')), two + '.yard', two.replace('#g=2', '#g=1'), one.replace('#g=1', '#g=2'), two.slice(0, -1)]) assert.equal(Q.unpack(bad).error, '链接不完整', bad);
+  const old = '#g=1.desk.3.01o1w8011o1m2211y1w2040q0o4742m0o4110w322312g3221', u = Q.unpack(old); assert.equal(u.error, ''); assert.deepEqual([u.list[0].group, u.list[0].answer], [4, 3]);
+  assert.ok(Q.pack(all).length < 400, '链接不能太长');
+});
+test('画谜：照留下的步子能接着猜，结果一样；乱写的步子不会出错', () => {
+  const list = Q.unpack(Q.pack([piece19(0, 2), piece19(1, 4)])).list, a = Q.resume(list, []); a[0].more(); a[0].guess(0); a[0].guess(0); a[0].guess(2); a[1].guess(5);
+  const logs = a.map(g => g.log()); assert.deepEqual(logs, ['m02', '5']); assert.deepEqual(Q.resume(list, logs).map(g => g.view()), a.map(g => g.view())); assert.deepEqual(Q.resume(list, logs).map(g => g.log()), logs);
+  for (const bad of [null, 'm', [null, 7], ['zz9x-', 'm'.repeat(999)]]) { const g = Q.resume(list, bad); assert.equal(g.length, 2); assert.equal(g[0].view().done, false); assert.ok(g[1].view().seen <= g[1].view().all); }
+});
+test('画谜：准备发的画，坏的和重复的丢开，最多五幅', () => {
+  const x = (g, w, m) => ({ g: W.GROUPS[g].id, w: W.GROUPS[g].words[w].name, p: M.packPics([piece19(g, w).pieces]), m }), ok = [x(0, 0, 1), x(0, 1), x(1, 0), x(1, 1), x(2, 0), x(2, 1)];
+  assert.deepEqual(Q.tidy([null, 3, { g: 'yard' }, { ...ok[0], p: '0' }, { ...ok[0], w: '没有' }, ok[0], { ...ok[0], m: 0 }, ok[1]]), [ok[0], { ...ok[1], m: 0 }]); assert.equal(Q.tidy(ok).length, Q.MAX); assert.deepEqual(Q.tidy('x'), []);
+  const o = Q.open(ok[3]); assert.deepEqual([o.group, o.word, M.packPics([o.pieces])], [1, 1, ok[3].p]);
 });
