@@ -162,6 +162,11 @@ textarea{font:inherit;font-size:17px;color:inherit;width:100%;padding:8px 10px;b
 .gallery svg{width:100%}.gallery span{color:var(--ink);overflow-wrap:anywhere}.gallery small{display:block;font-size:13px}
 #buzz .big{width:min(100%,calc(100dvh - 390px),300px);min-width:120px}
 
+button.stamp{align-content:start;border-color:var(--rule);line-height:1.25}.stamp span,.stamp figcaption{color:var(--ink)}.stamp.lack figcaption{color:var(--soft)}
+.page>.big{align-self:center;flex:none}.reveal>.big{color:var(--s0)}
+.file{position:relative;cursor:pointer}.file input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.file:focus-within{outline:3px solid var(--s0);outline-offset:2px}
+#movebox .button{text-align:center}#found:empty{display:none}#found{font-weight:700}
+
 /* 轮间合计与总榜 */
 .sum b{white-space:nowrap;margin-right:8px}
 .board-table{display:grid;gap:6px}

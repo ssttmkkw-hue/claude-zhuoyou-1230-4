@@ -37,7 +37,18 @@
   }
   /* 最长连着玩过几天。 */
   function longest(days) { let best = 0, run = 0, prev = NaN; for (const n of Object.keys(days).map(M.dayNo).sort((a, b) => a - b)) { run = n === prev + 1 ? run + 1 : 1; prev = n; best = Math.max(best, run); } return best; }
-  const api = { BACK, GAMES, tidy, scoreOf, gameOf, log, open, month, step, monthOf, first, longest };
+  /* 合并两台手机的日记，本机 a 的优先。同一天一边是当天玩的、一边是补做的，算当天玩的。 */
+  function merge(a, b) {
+    const out = { days: { ...a.days }, late: { ...a.late }, games: { ...a.games } };
+    for (const k of Object.keys({ ...b.days, ...b.late })) {
+      const slot = k in b.days ? 'days' : 'late', n = b[slot][k], up = slot === 'days' && k in out.late, same = out[slot][k] === n && !out.games[k];
+      if (scoreOf(out, k) !== undefined && !up && !same) continue;
+      delete out.late[k]; out[slot][k] = n; if (up) delete out.games[k];
+      if (b.games[k]) out.games[k] = b.games[k];
+    }
+    return { days: newest(out.days, KEEP), late: newest(out.late, KEEP), games: newest(out.games, GAMES) };
+  }
+  const api = { BACK, GAMES, merge, tidy, scoreOf, gameOf, log, open, month, step, monthOf, first, longest };
   root.QH = Object.assign(root.QH || {}, { diary: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

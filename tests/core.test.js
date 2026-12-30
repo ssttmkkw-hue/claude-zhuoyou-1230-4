@@ -676,3 +676,31 @@ test('离线名单：和页面实际用到的文件一致，都在仓库里', ()
   const fs = require('fs'), path = require('path'), root = path.join(__dirname, '..'), read = f => fs.readFileSync(path.join(root, f), 'utf8'), src = read('sw.js'), listed = new Function(src.match(/const FILES = [^;]+;/)[0] + 'return FILES')();
   const used = [...read('index.html').matchAll(/(?:src|href)="([^"]+)"/g)].map(m => m[1]), icons = JSON.parse(read('manifest.webmanifest')).icons.map(i => i.src); assert.deepEqual([...listed].sort(), [...new Set(['./', ...used, ...icons])].sort()); listed.filter(f => f !== './').forEach(f => assert.ok(fs.existsSync(path.join(root, f)), f));
 });
+
+/* ---- 第 18 轮：画谜、备份与搬家 ---- */
+const Q = require('../js/riddle.js'), P18 = require('../js/backup.js'), Y18 = require('../js/diary.js');
+test('画谜：96 个词的链接都能原样读回；坏链接、空画、没见过的词组都不收', () => {
+  const codes = new Set(); W.GROUPS.forEach((g, i) => g.words.forEach((w, k) => { const ps = A.toPieces(w.protos[0]), h = Q.pack(i, k, ps), r = Q.unpack(h); assert.equal(r.error, ''); assert.deepEqual([r.group, r.answer, r.words[k]], [i, k, w.name]); assert.equal(M.packPics([r.pieces]), M.packPics([ps])); codes.add((+h.split('.')[2] - k + 6) % 6); assert.equal(M.unpackDare(h), null); assert.equal(M.unpackBank(h), null); }));
+  assert.ok(codes.size > 3, '答案不能直接写在链接里'); const ok = Q.pack(0, 1, A.toPieces(W.GROUPS[0].words[1].protos[0]));
+  for (const bad of ['#g=', '#g=1', '#g=1.yard.0.0', '#g=1.yard.6.' + ok.split('.')[3], '#g=1.yard.0.??', ok + '.x', ok.slice(0, -1), ok + '_0']) assert.equal(Q.unpack(bad).error, '链接不完整', bad);
+  assert.match(Q.unpack(ok.replace('#g=1', '#g=2')).error, /版本不同/); assert.match(Q.unpack(ok.replace('yard', 'moon')).error, /新出的词组/); assert.equal(Q.unpack('#c=1'), null);
+});
+test('画谜：先看一件，猜错多露一件；第三次猜错揭晓；没揭晓前视图里没有答案和没露的画', () => {
+  const r = Q.unpack(Q.pack(0, 2, A.toPieces(W.GROUPS[0].words[2].protos[0]))), n = r.pieces.length, g = Q.create(r); assert.deepEqual([g.view().pieces.length, g.view().all, g.view().answer], [1, n, null]);
+  assert.equal(g.guess(0).hit, false); assert.equal(g.view().pieces.length, 2); assert.equal(g.guess(0).ok, false); for (const w of [6, -1, .5, null]) assert.equal(g.guess(w).ok, false); assert.equal(g.view().left, 2); while (g.more()); assert.equal(g.view().seen, n); assert.equal(g.guess(2).hit, true); assert.equal(g.guess(1).ok, false); assert.deepEqual([g.view().done, g.view().hit, g.view().answer, g.view().seen], [true, true, 2, n]);
+  const b = Q.create(r); [0, 1, 3].forEach(w => b.guess(w)); assert.deepEqual([b.view().done, b.view().hit, b.view().seen, b.view().pieces.length], [true, false, 3, n]); assert.equal(b.more(), false);
+});
+test('备份：原样带走、只增不减、坏的丢开；同一份合两次没有新东西', () => {
+  const pic = (i, k = 0) => M.packPics([A.toPieces(W.GROUPS[0].words[i].protos[k])]), at = (i, s, k) => ({ g: 'yard', w: W.GROUPS[0].words[i].name, p: pic(i, k), s }), lesson = (i, k) => ({ g: 'yard', w: W.GROUPS[0].words[i].name, p: pic(i, k) });
+  const day = key => { const m = M.daily(key), g = M.open(m, 0); g.act(0, { type: 'start' }); g.advanceTo(45000); m.rounds = [g.save()]; return m; }, d1 = day('20261230'), d2 = day('20261231'), s1 = M.standings(d1).totals[0], s2 = M.standings(d2).totals[0];
+  const mine = { album: [at(0, 1), at(1, 0)], daily: { days: { 20261229: 1 }, late: { 20261230: 5 }, games: {} }, best: { '0x1': { score: 4, seed: 1 }, '12x1': { score: 8, seed: 2 } }, book: [lesson(3, 0), lesson(3, 1)], bank: '', names: ['', ''], match: null };
+  const more = { album: [at(0, 0, 1), at(1, 1, 1), at(2, 0)], daily: { days: { 20261229: 3, 20261230: s1, 20261231: s2 }, late: {}, games: { 20261230: d1, 20261231: d2 } }, best: { '0x1': { score: 6, seed: 3 }, '12x1': { score: 7, seed: 4 }, '21x2k': { score: -3, seed: 5 } }, book: [lesson(3, 0), lesson(4, 0)], bank: '一 二', names: ['小明'], match: d2 };
+  const r = P18.read('看这个 ' + P18.pack(more, '20261231') + ' 完'); assert.deepEqual([r.error, r.day], ['', '20261231']); assert.deepEqual(r.data, P18.clean(more));
+  const { data, news } = P18.merge(mine, r.data); assert.deepEqual(data.album, [at(0, 1), at(1, 1, 1), at(2, 0)]); assert.deepEqual(data.daily.days, { 20261229: 1, 20261230: s1, 20261231: s2 }); assert.deepEqual(data.daily.late, {}); assert.ok(Y18.gameOf(data.daily, '20261230'));
+  assert.deepEqual([data.best['0x1'].score, data.best['12x1'].score, data.best['21x2k'].score], [6, 8, -3]); assert.deepEqual(data.book, [lesson(4, 0), lesson(3, 0), lesson(3, 1)]); assert.deepEqual([data.bank, data.names[0]], ['一 二', '小明']); assert.ok(data.match);
+  assert.deepEqual(news, { album: 1, better: 1, best: 2, book: 1, days: 2, games: 2, bank: 1, names: 1, match: 1 }); assert.equal(P18.tell(news).length, 8); assert.deepEqual(P18.tell(P18.merge(data, more).news), []); assert.deepEqual(P18.merge(data, more).data, data);
+  const brief = P18.read(P18.pack(more, '20261231', true)).data; assert.deepEqual(brief.daily.games, {}); const later = P18.merge(P18.merge(mine, brief).data, more); assert.ok(Y18.gameOf(later.data.daily, '20261231'), '先合文字版，再合文件能补回画'); assert.match(P18.tell(later.news).join(), /补回 2 天的画/);
+  const kept = P18.merge(data, { ...more, bank: '别的', names: ['小红'], match: d1 }).data; assert.deepEqual([kept.bank, kept.names[0], kept.match.daily], ['一 二', '小明', '20261231']);
+  for (const [t, why] of [['', /不是/], ['{"a":1}', /不是/], ['null', /不是/], [P18.pack(more, '20261231').slice(0, -9), /不完整/], ['{"app":"quhua","v":9}', /版本/]]) assert.match(P18.read(t).error, why, t);
+  const junk = P18.read(JSON.stringify({ app: 'quhua', v: 1, day: '<b>', album: [{ g: 'yard', w: '<img>', p: pic(0) }], daily: { days: { x: 1, 20261230: '9' } }, best: { '0x1': { score: 999 }, '<b>': { score: 1 }, '5x1': { score: 1 } }, book: 3, bank: {}, names: [{}, 'a b c d e'], match: { v: 2 } })); assert.deepEqual(junk, { data: { album: [], daily: { days: {}, late: {}, games: {} }, best: {}, book: [], bank: '', names: ['', 'abcd'], match: null }, day: '', error: '' });
+});

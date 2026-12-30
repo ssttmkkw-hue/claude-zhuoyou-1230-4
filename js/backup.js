@@ -1,0 +1,46 @@
+/* 备份与搬家：把画册、成绩这些记录变成一段文字，在另一台手机上合进来。纯函数，不碰存储。
+   只增不减：合并时本机已有的优先，所以同一份合两次、合错了旧的一份，都不会丢东西。
+   data 为 { album, daily, best, book, bank, names, match }，外来的一律先过 clean。 */
+(function (root) {
+  'use strict';
+  const QH = root.QH || {}, B = QH.album || require('./album.js'), Y = QH.diary || require('./diary.js'), T = QH.teach || require('./teach.js'), M = QH.match || require('./match.js'), G = QH.game || require('./game.js');
+  const APP = 'quhua', VERSION = 1;
+  const plain = o => o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+  function clean(d) {
+    d = plain(d); const daily = Y.tidy(d.daily);
+    const best = Object.fromEntries(Object.entries(plain(d.best)).filter(([k, b]) => { const p = /^(\d+)x[12]k?$/.exec(k); return p && G.HEADS.includes(+p[1]) && b && Number.isInteger(b.score) && b.score >= -4 * M.ROUNDS && b.score <= 5 * M.ROUNDS; }).map(([k, b]) => [k, { score: b.score, seed: b.seed >>> 0 }]));
+    const names = (Array.isArray(d.names) ? d.names : []).slice(0, M.CROWD.max).map(s => typeof s === 'string' ? [...s.replace(/\s+/g, '')].slice(0, M.CROWD.len).join('') : '');
+    const bank = typeof d.bank === 'string' ? d.bank.slice(0, M.BANK.max * (M.BANK.len + 2)) : '';
+    return { album: B.tidy(d.album), daily, best, book: T.tidy(d.book), bank, names, match: M.valid(d.match) ? d.match : null };
+  }
+  /* brief 为真时不带往日那些局的画，短得多，适合复制成文字。 */
+  function pack(data, day, brief) {
+    const d = clean(data); if (brief) d.daily = { ...d.daily, games: {} };
+    return JSON.stringify({ app: APP, v: VERSION, day, ...d });
+  }
+  /* 读一份备份。前后夹着别的字也认；不完整或不是备份，带 error。 */
+  function read(text) {
+    const s = String(text), a = s.indexOf('{'), b = s.lastIndexOf('}'); let d = null;
+    try { d = JSON.parse(s.slice(a, b + 1)); } catch { return { error: a >= 0 && s.includes(`"${APP}"`) ? '这份备份不完整，可能没有复制全' : '这不是抢画快猜的备份' }; }
+    if (!d || d.app !== APP) return { error: '这不是抢画快猜的备份' };
+    if (d.v !== VERSION) return { error: '这份备份来自别的版本，请两边都刷新一下再试' };
+    return { data: clean(d), day: M.dayNo(String(d.day)) ? String(d.day) : '', error: '' };
+  }
+  /* 把 more 合进 mine。返回合好的一份和各多了几样。 */
+  function merge(mine, more) {
+    const a = clean(mine), b = clean(more), key = x => x.g + '|' + x.w;
+    const album = a.album.slice(), had = new Map(album.map((x, i) => [key(x), i])), n = { album: 0, better: 0 };
+    for (const x of b.album) { const i = had.get(key(x)); if (i === undefined) { album.push(x); n.album++; } else if (x.s > album[i].s) { album[i] = x; n.better++; } }
+    const best = { ...a.best }; n.best = 0; for (const [k, x] of Object.entries(b.best)) if (!best[k] || x.score > best[k].score) { best[k] = x; n.best++; }
+    const known = new Set(a.book.map(x => key(x) + x.p)), book = T.tidy([...b.book.filter(x => !known.has(key(x) + x.p)), ...a.book]); n.book = book.filter(x => !known.has(key(x) + x.p)).length;
+    const daily = Y.merge(a.daily, b.daily); n.days = Object.keys({ ...daily.days, ...daily.late }).filter(k => daily.days[k] !== a.daily.days[k] || daily.late[k] !== a.daily.late[k]).length; n.games = Object.keys(daily.games).filter(k => !a.daily.games[k]).length;
+    const bank = a.bank.trim() ? a.bank : b.bank, names = a.names.some(Boolean) ? a.names : b.names, match = a.match || b.match;
+    n.bank = bank !== a.bank ? 1 : 0; n.names = names !== a.names && names.some(Boolean) ? 1 : 0; n.match = match && !a.match ? 1 : 0;
+    return { data: { album, daily, best, book, bank, names, match }, news: n };
+  }
+  /* 多了什么，逐条说出来；没有新东西就是空的。 */
+  const tell = n => [n.album && `画册多 ${n.album} 幅`, n.better && `画册有 ${n.better} 幅换成没有人认错的`, n.days && `每日一题多 ${n.days} 天的成绩`, !n.days && n.games && `每日一题补回 ${n.games} 天的画`, n.best && `${n.best} 档最好成绩更高`, n.book && `教过机器的画法多 ${n.book} 幅`, n.bank && '自己写的词', n.names && '聚会的名字', n.match && '最近的一局'].filter(Boolean);
+  const api = { clean, pack, read, merge, tell };
+  root.QH = Object.assign(root.QH || {}, { backup: api });
+  if (typeof module !== 'undefined') module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);
