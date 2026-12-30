@@ -337,3 +337,20 @@ test('多标签页：后写入的一页接手，先前那页拒绝覆盖；重�
   const kept = box.get(M.KEY); assert.equal(a.save({ ...m, seed: 1 }), false); assert.equal(box.get(M.KEY), kept);
   assert.deepEqual(a.load(), m); assert.ok(a.save(m)); assert.equal(b.fresh(), false); box.clear(); assert.ok(b.save(m), '存储被清空不算别人接手');
 });
+
+test('图元的文字说明：大小、朝向、位置都对得上几何，且不含任何词语', () => {
+  const t = (shape, x, y, size, rot) => S.tell(S.clamp({ shape, x, y, size, rot }));
+  assert.equal(t('circle', .5, .5, 1, 0), '左上小圆'); assert.equal(t('rect', 3, 4.5, 4, 0), '下方大横矩形'); assert.equal(t('line', 5.5, 3, 2, 90), '右侧竖线'); assert.equal(t('line', 3, 3, 2, 45), '正中斜线'); assert.equal(t('arc', 3, 5, 2, 180), '下方拱向下的弧');
+  // 朝向的说法与真实顶点一致：三角的尖是离中心最远的那一侧
+  const dirs = { 0: [0, -1, '上'], 90: [1, 0, '右'], 180: [0, 1, '下'], 270: [-1, 0, '左'] };
+  for (const [rot, [dx, dy, word]] of Object.entries(dirs)) { const p = { shape: 'tri', x: 3, y: 3, size: 3, rot: +rot }, [x, y] = S.outline(p)[0]; assert.ok(Math.sign(Math.round(x - 3)) === dx && Math.sign(Math.round(y - 3)) === dy); assert.ok(S.tell(p).includes(`尖朝${word}的`)); }
+  const names = W.GROUPS.flatMap(g => g.words.map(w => w.name)); for (const g of W.GROUPS) for (const w of g.words) for (const ps of w.protos) for (const p of A.toPieces(ps)) assert.ok(!names.some(n => S.tell(p).includes(n)));
+});
+test('上手练习：五步按做到的程度推进，只进不退，甲乙的画已成形', () => {
+  const U = require('../js/guide.js'), g = U.create(), at = U.AT, v = () => g.view(0); let i = U.step(v(), 0);
+  assert.equal(g.phase, 'play'); assert.ok(v().boards[1].pieces.length >= 3 && v().boards[2].pieces.length >= 3); assert.deepEqual([v().words[0], v().words[1]], ['房子', '大树']); assert.equal(v().target, 0);
+  assert.equal(i, 0); const { id } = g.act(0, { type: 'add', shape: 'rect', x: 2.5, y: 4.5 }, at); assert.equal(i = U.step(v(), i), 1);
+  g.act(0, { type: 'resize', id, by: 1 }, at); assert.equal(i = U.step(v(), i), 2); g.act(0, { type: 'add', shape: 'tri', x: 2.5, y: 1.5 }, at); assert.equal(i = U.step(v(), i), 3);
+  g.act(0, { type: 'remove', id }, at); assert.equal(i = U.step(v(), i), 3, '删掉图元不倒退'); assert.ok(g.act(0, { type: 'guess', to: 1, word: 1 }, at).ok); assert.equal(U.step(v(), i), 4); assert.equal(U.STEPS, 5);
+  assert.equal(U.advise(2, { folded: true }).cue, '[data-do=cancel]'); assert.equal(U.advise(2, {}).cue, '[data-tool=tri]'); assert.deepEqual(U.advise(0, { tool: 'rect' }).spot, [2, 4]);
+});

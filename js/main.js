@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const { shapes: S, words: W, clock: K, ai: A, match: M, game: G } = window.QH;
+  const { shapes: S, words: W, clock: K, ai: A, match: M, game: G, guide: U } = window.QH;
   const app = document.getElementById('app'), live = document.getElementById('live');
   const SEAT = [{ name: '你', mark: '●' }, { name: '甲', mark: '▲' }, { name: '乙', mark: '■' }];
   const PLAYERS = [{ name: '玩家一', mark: '●' }, { name: '玩家二', mark: '▲' }]; // 同机双人
@@ -14,13 +14,18 @@
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const inks = ps => ps.map(p => `<path class="ink${p.shape === 'line' || p.shape === 'arc' ? '' : ' fill'}" d="${S.pathOf(p)}"/>`).join('');
   // 只描述看得见的图元，不提词语
-  const describe = ps => ps.length ? ps.length + ' 件图元：' + ps.map(p => S.SHAPES[p.shape].name).join('、') : '还没有落笔';
+  const describe = ps => ps.length ? ps.length + ' 件图元：' + ps.map(S.tell).join('、') : '还没有落笔';
   const picture = (ps, seat, cls) => `<svg class="${cls || ''} c${seat}" viewBox="-.15 -.15 6.3 6.3" role="img" aria-label="${people[seat].name}的画，${describe(ps)}">${inks(ps)}</svg>`;
   const setHTML = (el, html) => { if (el._html !== html) { el._html = html; el.innerHTML = html; } };
   const signed = n => n > 0 ? '+' + n : n < 0 ? '−' + -n : '0';
   const secs = ms => (Math.floor(ms / 100) / 10).toFixed(1);
   const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
   const say = t => { live.textContent = t; };
+
+  /* 是否玩过。只用来决定首页要不要把练习摆在前面，存不进也不要紧。 */
+  const SEEN = 'quhua.seen';
+  const seen = () => { try { return !!localStorage.getItem(SEEN); } catch { return false; } };
+  const markSeen = () => { try { localStorage.setItem(SEEN, '1'); } catch { /* 下次再提示一遍 */ } };
 
   function page(html) { stopRound(); stopRound = () => {}; app.innerHTML = html; app.firstElementChild.scrollTop = 0; const h = app.querySelector('h2[tabindex]'); if (h) h.focus({ preventScroll: true }); }
   /* 换页后片刻内忽略点击：时间到时手指可能还在点工具，免得误触翻页。 */
@@ -43,16 +48,19 @@
     busy = false;
     const demo = [['rect', 2.6, 4.2, 4, 0], ['tri', 2.6, 1.8, 4, 0], ['circle', 5, 1, 1, 0]].map(([shape, x, y, size, rot]) => ({ shape, x, y, size, rot }));
     const old = store.load(), ended = old && M.standings(old).done;
+    const fresh = !old && !seen(), practice = `<button id="practice">${fresh ? '第一次玩？' : ''}先练一遍，不计时</button>`;
     const oldName = old && `${old.mode === 'duo' ? '双人' : '单人'}局第 ${old.rounds.length} 轮`;
     page(`<section class="page"><div class="title"><h1>抢画快猜</h1><svg class="hero c0" viewBox="0 0 6 6" aria-hidden="true">${inks(demo)}</svg></div>
       <p>领一个词，用图元拼出来，同时猜别人在画什么。一局五轮。</p>
+      ${fresh ? practice : ''}
       <div class="foot start">${old ? `<button class="main" id="resume-match">${ended ? '看上一局的总榜' : `继续${oldName}`}</button>` : ''}
         <div class="seg" role="radiogroup" aria-label="每轮限时"><label><input type="radio" name="pace" value="1"${old && old.pace === 2 ? '' : ' checked'}><span>标准 45 秒</span></label><label><input type="radio" name="pace" value="2"${old && old.pace === 2 ? ' checked' : ''}><span>慢速 90 秒</span></label></div>
         <div class="seg three" role="radiogroup" aria-label="甲和乙让时">${G.HEADS.map(h => `<label><input type="radio" name="head" value="${h}"${h === (old && old.head || 0) ? ' checked' : ''}><span>${h ? `让我 ${h} 秒` : '甲乙不让'}</span></label>`).join('')}</div>
         <button class="${old ? '' : 'main'}" id="go">一个人，对甲和乙</button><button id="go-duo">两个人，轮流用这台手机</button>${storeNote()}</div>
       <h2>对甲和乙</h2>
       <ol class="rules"><li>三人同时画。随时点开他们的画来猜，每幅先猜中得 2 分，后猜中得 1 分，没发出的分由画者扣。</li><li>甲急，有六成像就猜；乙稳，要七成半。时间快到时，两人都会猜最像的。</li><li>最先收笔且画被猜中，加 1 分；独自错得最多，反扣 1 分。</li><li>新手可以选“让我”：甲和乙先只画不猜，过了这段时间才看图。</li><li>慢速局里，甲和乙也慢一半，让的时间加倍。</li></ol>
-      <h2>两个人</h2><p>各自私下画一幅，再看对方作画的回放来猜。猜中一次，两人各得 1 分，不比快慢。</p></section>`);
+      <h2>两个人</h2><p>各自私下画一幅，再看对方作画的回放来猜。猜中一次，两人各得 1 分，不比快慢。</p>${fresh ? '' : practice}</section>`);
+    document.getElementById('practice').onclick = rehearse;
     const label = () => { const b = document.getElementById('resume-match'); return b ? b.textContent : ''; }, shown = label();
     // 别的页面玩出了新进度，首页的“继续”要跟上；只有文字会变时才重画，免得打断选择
     onOther = () => { const m = store.load(), now = !m ? '' : M.standings(m).done ? '看上一局的总榜' : `继续${m.mode === 'duo' ? '双人' : '单人'}局第 ${m.rounds.length} 轮`; if (now !== shown) home(); };
@@ -67,7 +75,21 @@
     if (old) document.getElementById('resume-match').onclick = () => { const m = store.load(); if (!m) return home(); match = m; if (M.standings(m).done) final(); else enter(m.rounds.length - 1, true); };
   }
 
-  function begin(o) { match = M.create(o); enter(0); }
+  /* ---- 上手练习：走真正的作画台，但时间停住，也不碰存档 ---- */
+  function rehearse() {
+    const game = U.create(); onOther = null; people = SEAT;
+    play(game, { guide: true, save: () => true, hide: () => {}, end: () => {
+      const v = game.view(0), g = v.guesses[1], ps = v.boards[0].pieces; markSeen();
+      page(`<section class="page"><h2 tabindex="-1">练完了</h2>
+        <div class="results"><article class="result c0">${picture(ps, 0)}<div>● 你画的是<strong>1 房子</strong></div></article>
+        <article class="result c1">${picture(v.boards[1].pieces, 1)}<div>▲ 甲画的是<strong>2 大树</strong>${g === undefined ? '你没有猜' : g === 1 ? '你猜中了' : `你猜成 ${g + 1} ${esc(v.words[g])}`}</div></article></div>
+        <p>正式的一局会走表。画得像，别人才猜得中；猜得早，分才高。点错了可以撤销，选中的图元也能拖动。</p>
+        <div class="foot"><button class="main" id="home">去开一局</button><button id="again">再练一遍</button></div></section>`);
+      document.getElementById('home').onclick = guarded(home); document.getElementById('again').onclick = guarded(rehearse);
+    } });
+  }
+
+  function begin(o) { markSeen(); match = M.create(o); enter(0); }
   /* 存档。返回假表示别的页面已接手，本页已换成提示页，调用者不要再往下走。 */
   const keep = () => { match.rounds[roundNo] = current.save(); if (store.save(match)) return true; evict(); return false; };
   function enter(k, resumed) {
@@ -170,21 +192,24 @@
     people = match.mode === 'duo' ? PLAYERS : SEAT;
     const st = M.standings(match), duo = match.mode === 'duo', names = st.winners.map(i => people[i].name);
     const title = duo ? `十次里猜中 ${st.totals[0]} 次` : names.length > 1 ? names.join('和') + '并列第一' : names[0] + '赢了';
+    const ease = !duo && !st.winners.includes(0) && G.HEADS[G.HEADS.indexOf(match.head || 0) + 1]; // 输了才给，每次多让一档
     page(`<section class="page"><h2 tabindex="-1">${title}</h2>
       <div class="board-table n${people.length}"><div class="row head"><span></span>${people.map((p, i) => `<b class="c${i}">${p.mark} ${p.name}</b>`).join('')}</div>
         ${st.rows.map(r => `<button class="row" data-round="${r.k}" aria-label="回看第 ${r.k + 1} 轮${esc(r.groupName)}，${r.scores.map((x, i) => people[i].name + ' ' + signed(x)).join('，')}"><span>${r.k + 1} ${esc(r.groupName)}</span>${r.scores.map(x => `<b>${signed(x)}</b>`).join('')}</button>`).join('')}
         <div class="row sumrow"><span>合计</span>${st.totals.map(t => `<b>${signed(t)}</b>`).join('')}</div></div>
-      <p class="note">点任意一轮，回看${duo ? '两人的画和猜词' : '当时的画、得分来源和机器的依据'}。${duo ? '每次猜中，两人各得 1 分。' : match.head ? `这一局甲和乙让了 ${match.head * match.pace} 秒。` : st.winners.includes(0) ? '' : '想从容些，可以在首页让甲和乙晚点开始猜。'}</p>
-      <div class="foot"><button class="main" id="again-new">换一批题再来</button><button id="again-same">同一批题重玩</button><button id="home">回首页</button></div></section>`);
+      <p class="note">点任意一轮，回看${duo ? '两人的画和猜词' : '当时的画、得分来源和机器的依据'}。${duo ? '每次猜中，两人各得 1 分。' : match.head ? `这一局甲和乙让了 ${match.head * match.pace} 秒。` : st.winners.includes(0) ? '' : '想从容些，可以让甲和乙晚点开始猜。'}</p>
+      <div class="foot"><button class="main" id="again-new">换一批题再来</button>${ease ? `<button id="again-ease">换一批题，让我 ${ease * match.pace} 秒</button>` : ''}<button id="again-same">同一批题重玩</button><button id="home">回首页</button></div></section>`);
     app.querySelectorAll('[data-round]').forEach(b => { b.onclick = guarded(() => { roundNo = +b.dataset.round; current = M.open(match, roundNo); if (duo) duoResult(true); else result(current, true); }); });
     const { mode, pace, head, seed, groups } = match, unlessTaken = f => guarded(() => store.fresh() ? f() : home()); // 别的页面正有新局时，不覆盖它
     document.getElementById('again-new').onclick = unlessTaken(() => begin({ mode, pace, head, seed: newSeed(), avoid: groups }));
+    if (ease) document.getElementById('again-ease').onclick = unlessTaken(() => begin({ mode, pace, head: ease, seed: newSeed(), avoid: groups }));
     document.getElementById('again-same').onclick = unlessTaken(() => { match = { ...match, rounds: [] }; enter(0); });
     document.getElementById('home').onclick = guarded(home);
   }
 
   /* 作画台。o.save 存档，o.end 揭晓后去哪，o.paused 从存档接着玩时先停住；
-     双人录制另有 o.seat（谁在画）和 o.hide（离开前台时改走交接页）。 */
+     双人录制另有 o.seat（谁在画）和 o.hide（离开前台时改走交接页）；
+     o.guide 为真是上手练习：时间停住，提示换成一步步的引导，收笔即结束。 */
   function play(game, o) {
     const solo = o.seat === undefined;
     const icon = shape => {
@@ -194,21 +219,22 @@
     const grid = Array.from({ length: 7 }, (_, i) => `M${i} 0V6M0 ${i}H6`).join('');
     const v0 = game.view(0);
     page(`<section class="play" style="--me:var(--s${solo ? 0 : o.seat})">
-      <div class="top"><button id="quit" aria-label="退出，进度会留着">退出</button><div class="goal"><small>你画</small>${v0.target + 1} ${esc(v0.words[v0.target])}</div><div class="time" role="timer" aria-label="剩余秒数"></div><button class="finish" id="finish" aria-label="长按收笔，点一下也可以，会先询问"><i></i>长按收笔</button></div>
+      <div class="top"><button id="quit" aria-label="${o.guide ? '退出练习' : '退出，进度会留着'}">退出</button><div class="goal"><small>你画</small>${v0.target + 1} ${esc(v0.words[v0.target])}</div><div class="time" role="timer" aria-label="剩余秒数"></div><button class="finish" id="finish" aria-label="长按收笔，点一下也可以，会先询问"><i></i>长按收笔</button></div>
       ${solo ? `<div class="rivals">${[1, 2].map(s => `<button class="rival c${s}" data-seat="${s}"></button>`).join('')}</div>` : ''}
       <p class="hint" id="hint"></p>
-      <div class="boardbox"><svg class="board" id="board" viewBox="-.1 -.1 6.2 6.2" tabindex="0" role="application"><path class="grid" d="${grid}"/><rect class="cursor" width="1" height="1"/><g id="ink"></g><g id="mark"></g><text id="count" x="3" y="3.05" aria-hidden="true"></text></svg></div>
-      <div class="tools" role="group" aria-label="图元">${S.SHAPE_IDS.map(s => `<button data-tool="${s}" aria-pressed="false">${icon(s)}${S.SHAPES[s].name}</button>`).join('')}<button data-do="undo">撤销</button></div>
-      <div class="tools" role="group" aria-label="修改选中的图元"><button data-tool="move" aria-pressed="false">移动</button><button data-do="rotate">旋转</button><button data-do="smaller">缩小</button><button data-do="bigger">放大</button><button data-do="remove">删除</button><button data-do="cancel">取消</button></div>
+      <div class="boardbox"><svg class="board" id="board" viewBox="-.1 -.1 6.2 6.2" tabindex="0" role="application"><path class="grid" d="${grid}"/><rect class="cursor" width="1" height="1"/><rect class="spot" id="spot" width="1" height="1" hidden/><g id="ink"></g><g id="mark"></g><text id="count" x="3" y="3.05" aria-hidden="true"></text></svg></div>
+      <div class="tools shapes" role="group" aria-label="图元">${S.SHAPE_IDS.map(s => `<button data-tool="${s}" aria-pressed="false">${icon(s)}${S.SHAPES[s].name}</button>`).join('')}<button data-do="undo">撤销</button></div>
+      <div class="tools edits" role="group" aria-label="修改选中的图元"><button data-tool="move" aria-pressed="false">移动</button><button data-do="rotate">旋转</button><button data-do="smaller">缩小</button><button data-do="bigger">放大</button><button data-do="remove">删除</button><button data-do="cancel"><span class="roomy">取消</span><span class="tight">加图元</span></button></div>
       <div class="wait" id="wait" hidden><p>已收笔，不能再画或再猜。</p><button class="main" id="skip">直接看结果</button></div>
       </section><dialog id="sheet" aria-labelledby="sheet-title"></dialog>
-      <dialog id="ask" aria-labelledby="ask-title"><div class="sheet"><h2 id="ask-title">现在收笔？</h2><p>收笔后不能再画，也不能再猜。时间还在走。</p><button class="main" id="ask-yes">确定收笔</button><button id="ask-no">继续画</button></div></dialog>
+      <dialog id="ask" aria-labelledby="ask-title"><div class="sheet"><h2 id="ask-title">现在收笔？</h2><p>收笔后不能再画，也不能再猜。${o.guide ? '' : '时间还在走。'}</p><button class="main" id="ask-yes">确定收笔</button><button id="ask-no">继续画</button></div></dialog>
       <dialog id="pause" aria-labelledby="pause-title"><div class="pausebox"><h2 id="pause-title">已暂停</h2><p id="pause-text">你离开了页面，三个人的时间都停住了。</p><button class="main" id="resume">继续</button><button id="leave">退出，下次接着玩</button></div></dialog>`);
     const $ = s => app.querySelector(s);
     const board = $('#board'), ink = $('#ink'), mark = $('#mark'), hint = $('#hint'), sheet = $('#sheet'), finish = $('#finish');
     let soft = false, tool = null, sel = null, drag = null, warn = '', warnTimer = 0, over = false, locked = false, drawn = -1, called = false;
     const pauseBox = $('#pause');
-    const clock = K.createClock(() => performance.now(), v0.now);
+    const clock = o.guide ? { read: () => v0.now, pause() {}, resume() {} } : K.createClock(() => performance.now(), v0.now);
+    let stage = 0, advice = null, spoken = '';
     let savedAt = v0.now;
     const act = a => { const r = game.act(0, a, clock.read()); if (r.ok) o.save(); return r; };
     const closed = new Set([1, 2].filter(s => solo && v0.boards[s].locked)); // 已经播报过收笔的对手
@@ -217,6 +243,7 @@
     const me = v => v.boards[0].pieces;
     function hintText() {
       if (warn) return warn;
+      if (advice) return advice.text;
       if (locked) return '等甲和乙画完、猜完，或等时间到';
       if (game.phase === 'count') return '准备开画';
       if (tool === 'move') return '点一格，把选中的图元移过去';
@@ -236,9 +263,19 @@
       const s = shown.find(p => p.id === sel);
       if (s) { const b = S.bbox(s), m = .14; setHTML(mark, `<rect class="sel" x="${b.x0 - m}" y="${b.y0 - m}" width="${b.x1 - b.x0 + 2 * m}" height="${b.y1 - b.y0 + 2 * m}" rx=".1"/>`); } else setHTML(mark, '');
       $('.cursor').setAttribute('x', cursor.x); $('.cursor').setAttribute('y', cursor.y);
+      // 矮屏一次只显示一排按钮：选中图元时是修改栏，否则是图元栏
+      const desk = $('.play'), at = document.activeElement; desk.dataset.mode = sel !== null ? 'edit' : 'add';
+      if (at && at.closest('.tools') && !at.offsetParent) { const to = [...app.querySelectorAll('.tools button')].find(b => b.offsetParent); if (to) to.focus({ preventScroll: true }); }
+      if (o.guide) {
+        stage = U.step(v, stage); advice = U.advise(stage, { tool, sel: sel !== null, folded: !$('[data-tool=tri]').offsetParent });
+        app.querySelectorAll('.cue').forEach(b => { if (!b.matches(advice.cue || '#none')) b.classList.remove('cue'); });
+        if (advice.cue) $(advice.cue).classList.add('cue');
+        const spot = $('#spot'); spot.toggleAttribute('hidden', !advice.spot); if (advice.spot) { spot.setAttribute('x', advice.spot[0]); spot.setAttribute('y', advice.spot[1]); }
+        if (spoken !== advice.text) say(spoken = advice.text);
+      }
       const text = hintText(); if (hint.textContent !== text) hint.textContent = text;
       hint.classList.toggle('bad', !!warn && !soft);
-      board.setAttribute('aria-label', `你的画板，${describe(ps)}。光标在第 ${cursor.y + 1} 行第 ${cursor.x + 1} 列。方向键移动，回车放置或选中`);
+      board.setAttribute('aria-label', `你的画板，${describe(ps)}。${s ? `选中${S.tell(s)}。` : ''}光标在第 ${cursor.y + 1} 行第 ${cursor.x + 1} 列。方向键移动，回车放置或选中`);
       app.querySelectorAll('[data-tool]').forEach(b => { b.setAttribute('aria-pressed', b.dataset.tool === tool); });
       const off = { undo: !v.canUndo, cancel: sel === null && !tool };
       app.querySelectorAll('[data-do]').forEach(b => b.setAttribute('aria-disabled', b.dataset.do in off ? off[b.dataset.do] : sel === null));
@@ -254,7 +291,9 @@
     function run(a) {
       const r = act(a);
       if (!r.ok) { complain(r.reason); return r; }
-      warn = ''; return r;
+      warn = ''; const p = me(game.view(0)).find(q => q.id === (a.id || r.id));
+      if (!o.guide) say(p ? `${a.type === 'add' ? '放下' : ''}${S.tell(p)}` : a.type === 'undo' ? '已撤销' : '已删除');
+      return r;
     }
     function tapAt(x, y) { // 坐标为格
       const cx = Math.min(5, Math.max(0, Math.floor(x))) + .5, cy = Math.min(5, Math.max(0, Math.floor(y))) + .5;
@@ -264,6 +303,7 @@
         const list = S.hits(me(game.view(0)), x, y, .5).map(p => p.id);
         // 叠放时反复点同一处，会轮流选中下面的图元
         sel = list.length ? list[(list.indexOf(sel) + 1) % list.length] : null;
+        if (sel !== null && !o.guide) say('选中' + S.tell(me(game.view(0)).find(p => p.id === sel)));
       }
       render();
     }
@@ -414,6 +454,7 @@
 
     function end() {
       if (over) return;
+      if (o.guide) { over = true; return o.end(); }
       const r = act({ type: 'finish' }); if (over) return;
       if (!r.ok) { finish.classList.remove('hold'); complain(r.reason); return sync(); }
       if (game.phase !== 'reveal') {
@@ -428,6 +469,7 @@
     $('#skip').onclick = () => { game.advanceTo(v0.limit); sync(); };
 
     function showTime() {
+      if (o.guide) { app.querySelectorAll('.time').forEach(e => { e.textContent = '练习'; e.classList.add('still'); e.removeAttribute('role'); e.removeAttribute('aria-label'); }); return; }
       const t = clock.read(), left = Math.ceil((v0.limit - Math.max(t, 0)) / 1000);
       app.querySelectorAll('.time').forEach(e => { if (e.textContent !== String(left)) e.textContent = left; e.classList.toggle('late', left <= 10); });
       const n = t < 0 ? String(Math.ceil(-t / 1000)) : '';

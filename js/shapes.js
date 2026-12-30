@@ -57,7 +57,16 @@
       return x >= b.x0 - mx && x <= b.x1 + mx && y >= b.y0 - my && y <= b.y1 + my;
     }).reverse();
   }
-  const api = { GRID, MAX_PIECES, MIN_SIZE, MAX_SIZE, SHAPES, SHAPE_IDS, outline, bbox, clamp, pathOf, hits };
+  /* 一件图元的文字说明：大小、朝向、位置。只说看得见的几何，供读屏使用。 */
+  function tell(p) {
+    const b = bbox(p), x = (b.x0 + b.x1) / 2, y = (b.y0 + b.y1) / 2, col = x < 2 ? 0 : x > 4 ? 2 : 1, row = y < 2 ? 0 : y > 4 ? 2 : 1;
+    const where = ['左上', '上方', '右上', '左侧', '正中', '右侧', '左下', '下方', '右下'][row * 3 + col];
+    const big = p.size === 1 ? '小' : p.size >= 4 ? '大' : '', name = SHAPES[p.shape].name;
+    const turn = p.shape === 'circle' ? '' : p.shape === 'line' || p.shape === 'rect' ? (p.rot % 90 ? '斜' : p.rot % 180 ? '竖' : '横')
+      : (p.shape === 'tri' ? '尖朝' : '拱向') + ['上', '右上', '右', '右下', '下', '左下', '左', '左上'][p.rot / 45] + '的';
+    return where + (p.shape === 'tri' || p.shape === 'arc' ? turn + big : big + turn) + name;
+  }
+  const api = { tell, GRID, MAX_PIECES, MIN_SIZE, MAX_SIZE, SHAPES, SHAPE_IDS, outline, bbox, clamp, pathOf, hits };
   root.QH = Object.assign(root.QH || {}, { shapes: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
