@@ -134,8 +134,9 @@ try {
   await step('切后台十秒：不走表、甲乙不画、遮屏，点继续才走', async () => {
     await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 2, mobile: true });
     await open('?seed=7&group=0'); await tap('#go'); await draw(); await skip(5000); await tap('.rival[data-seat="1"]');
-    const snap = () => js(`[...document.querySelectorAll('.time')].map(e=>e.textContent)+'|'+document.querySelectorAll('.rival path').length`), a = await snap();
-    await setHidden(true); await skip(10000); assert.equal(await snap(), a); await setHidden(false); await skip(3000); assert.equal(await snap(), a, '回到前台但未点继续');
+    const snap = () => js(`[...document.querySelectorAll('.time')].map(e=>e.textContent)+'|'+document.querySelectorAll('.rival path').length`);
+    await setHidden(true); const a = await snap(); // 先隐藏再读数，避免两步之间恰好跨秒
+    await skip(10000); assert.equal(await snap(), a); await setHidden(false); await skip(3000); assert.equal(await snap(), a, '回到前台但未点继续');
     assert.ok(await js(`(()=>{const p=document.querySelector('#pause'),r=p.getBoundingClientRect();return p.open&&r.width>=innerWidth&&r.height>=innerHeight&&document.elementFromPoint(20,20)&&p.contains(document.elementFromPoint(20,20))})()`), '遮屏应盖满');
     await shot('320-6暂停'); await tap('#resume'); assert.equal(await js(`!!document.querySelector('#sheet[open]')`), true, '回到原来的猜词面板'); const t = await time(); await skip(2000); assert.ok(await time() < t);
     await tap('[data-close]');
