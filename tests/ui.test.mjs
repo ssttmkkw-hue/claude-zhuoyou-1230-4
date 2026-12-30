@@ -43,7 +43,7 @@ const ws = new WebSocket(wsUrl); await new Promise(r => ws.onopen = r);
 let n = 0; const wait = new Map(), errors = [], requests = [];
 ws.onmessage = e => {
   const m = JSON.parse(e.data);
-  if (m.id) { const w = wait.get(m.id); wait.delete(m.id); m.error ? w[1](new Error(m.error.message)) : w[0](m.result); }
+  if (m.id) { const w = wait.get(m.id); if (!w) return; wait.delete(m.id); m.error ? w[1](new Error(m.error.message)) : w[0](m.result); }
   else if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
   else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') errors.push(m.params.entry.text);
   else if (m.method === 'Network.requestWillBeSent') requests.push(m.params.request.url);
@@ -52,7 +52,7 @@ let session;
 let gone = ''; chrome.on('exit', (code, sig) => { gone = `（退出码 ${code}，信号 ${sig}）`; });
 const lost = () => new Error('浏览器已退出' + gone + '，测试中断，不是用例失败');
 ws.onclose = async () => { await new Promise(r => setTimeout(r, 200)); for (const [, bad] of wait.values()) bad(lost()); wait.clear(); };
-const cdp = (method, params = {}) => new Promise((a, b) => { if (ws.readyState !== 1) return b(lost()); wait.set(++n, [a, b]); ws.send(JSON.stringify({ id: n, method, params, sessionId: session })); });
+const cdp = (method, params = {}) => new Promise((a, b) => { if (ws.readyState !== 1) return b(lost()); const id = ++n, late = setTimeout(() => { wait.delete(id); b(new Error(`浏览器 60 秒没有回应 ${method}，可能是它自己停住了`)); }, 60000), end = f => x => { clearTimeout(late); f(x); }; wait.set(id, [end(a), end(b)]); ws.send(JSON.stringify({ id, method, params, sessionId: session })); });
 const { targetId } = await cdp('Target.createTarget', { url: 'about:blank' });
 session = (await cdp('Target.attachToTarget', { targetId, flatten: true })).sessionId;
 for (const d of ['Page', 'Runtime', 'Log', 'Network']) await cdp(d + '.enable');
@@ -544,14 +544,15 @@ try {
       await sleep(520); const name = await js(`document.querySelector('[data-word="2"]').lastChild.textContent`); await tap('[data-word="2"]'); await skip(6000); assert.match(await js(`document.querySelector('.goal').textContent`), new RegExp('3 ' + name)); await layout(tag + '画谜作画');
       if (w === 320) { await tap('#quit'); assert.match(await js(`document.querySelector('#leave').textContent`), /不留这幅画/); await tap('#resume'); }
       for (const [t, x, y] of [['circle', 2.5, 1.5], ['rect', 2.5, 4.5], ['line', 4.5, 2.5]]) { await js(`document.querySelector('[data-do=cancel]').click()`); await tap(`[data-tool=${t}]`); await tapCell(x, y); }
-      await js(`document.querySelector('#finish').click()`); assert.doesNotMatch(await js(`document.querySelector('#ask').innerText`), /再猜/); await tap('#ask-yes'); await layout(tag + '画好', true); await shot(tag + '-121画好'); assert.match(await text(), /机器/); assert.equal(await js(`document.querySelectorAll('.page>.big path').length`), 3);
+      await js(`document.querySelector('#finish').click()`); assert.doesNotMatch(await js(`document.querySelector('#ask').innerText`), /再猜/); await tap('#ask-yes'); await layout(tag + '画好', true); await shot(tag + '-121画好'); assert.match(await text(), /机器(拿不准，觉得最像.+只有 [1-5]?\d(\.\d)?%|(也觉得这是|看着更像).+[6-9]\d(\.\d)?%|.+100(\.0)?%)/); assert.equal(await js(`document.querySelectorAll('.page>.big path').length`), 3);
       await sleep(520); await js(noClip); await tap('#copy'); const sent = await js(`document.querySelector('#link').value`); assert.match(sent, /3 件图元/); assert.doesNotMatch(sent, new RegExp(name)); hash = sent.slice(sent.indexOf('#'));
       assert.equal(await js(`localStorage.getItem('${M.KEY}')`), null, '不碰存档');
-      await open('?r=2&head=0&k=' + w + h + hash, false); assert.match(await text(), /朋友画了一幅，请你猜/); assert.doesNotMatch(await text(), new RegExp(name)); await layout(tag + '收到', true); await shot(tag + '-122收到'); await tap('#solve'); await layout(tag + '猜', h < 568); await shot(tag + '-123猜');
+      await open('?r=2&head=0&k=' + w + h + hash, false); assert.match(await text(), /朋友画了一幅，请你猜/); assert.doesNotMatch(await text(), new RegExp(name)); await layout(tag + '收到', true); await shot(tag + '-122收到'); await tap('#solve'); await sleep(520); await tap('#later'); assert.match(await text(), /请你猜/); await tap('#solve'); await layout(tag + '猜', h < 568); await shot(tag + '-123猜');
       const seen = () => js(`document.querySelectorAll('#film path').length`); assert.equal(await seen(), 1); await sleep(520); await tap('[data-word="0"]'); await tap('#submit'); assert.equal(await seen(), 2); assert.match(await js(`document.querySelector('#tip').textContent`), /多给你看一件，还能猜错 1 次/); await tap('[data-word="0"]'); assert.equal(await js(`document.querySelector('#submit').disabled`), true); await layout(tag + '猜错', h < 568); await tap('#more'); assert.equal(await seen(), 3); assert.equal(await js(`document.querySelector('#more').disabled`), true);
       await tap('[data-word="2"]'); await tap('#submit'); assert.match(await text(), new RegExp(`猜中了，是${name}[^]*看到第 3 件才猜中，一共 3 件，之前猜错 1 次`)); assert.equal(await js('location.hash'), ''); await layout(tag + '猜完', true); await shot(tag + '-124猜完');
       await sleep(520); await js(noClip); await tap('#tell'); assert.match(await js(`document.querySelector('#link').value`), new RegExp('你画的' + name)); await tap('#reply'); assert.match(await text(), /挑一个词/);
     }
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }); await open('?r=9&head=0' + hash, false); await tap('#solve'); await layout('宽屏猜'); await shot('1280-123猜'); assert.equal(await js(`(()=>{const q=s=>document.querySelector(s).getBoundingClientRect();return q('#film').right<=q('.picks').left&&q('#later').bottom<=q('#film').top})()`), true);
     await open('?r=3&head=0' + hash, false); await tap('#solve'); await sleep(520); for (const w of [0, 1, 3]) { await tap(`[data-word="${w}"]`); await tap('#submit'); } assert.match(await text(), /没猜出来/); await open('?r=4&head=0#g=1.yard.0.xx', false); assert.match(await text(), /打不开：链接不完整/);
     await cdp('Emulation.setDeviceMetricsOverride', { width: box[0], height: box[1], deviceScaleFactor: 2, mobile: true });
     await open('?r=5', false); const p = M.packPics([A.toPieces(W.GROUPS[0].words[1].protos[0])]); await js(`localStorage.setItem('quhua.album',${JSON.stringify(JSON.stringify([{ g: 'yard', w: W.GROUPS[0].words[1].name, p, s: 1 }]))});localStorage.setItem('quhua.seen','1')`); await open('?r=6', true); await tap('#album'); await tap('[data-send]'); assert.match(await text(), new RegExp('你画的' + W.GROUPS[0].words[1].name)); await layout('画册里发', true);
@@ -596,7 +597,7 @@ try {
     await cdp('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
     const k = requests.length; await sleep(550); await tap('#next'); await draw(); await tap('[data-tool=tri]'); await tapCell(2.5, 2.5); await toResult(); assert.match(await text(), /甲画的是/); assert.equal(requests.length, k);
   });
-  await step('控制台无错误，只请求本站资源', async () => { assert.deepEqual(errors, []); assert.deepEqual(requests.filter(u => !u.startsWith(BASE) && !u.startsWith('data:') && u !== 'about:blank'), []); });
+  await step('控制台无错误，只请求本站资源', async () => { assert.deepEqual(errors, []); assert.deepEqual(requests.filter(u => !u.startsWith(BASE) && !u.startsWith('data:') && !u.startsWith('blob:' + new URL(BASE).origin) && u !== 'about:blank'), []); });
   if (process.send) process.send({ passed: passed - 1 });
   // 原型一览，供人工看图
   await cdp('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });

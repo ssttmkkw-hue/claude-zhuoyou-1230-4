@@ -311,7 +311,7 @@
   function sendOff({ group, word, pieces, mine }) {
     onOther = null; people = SEAT; const g = W.GROUPS[group], name = esc(g.words[word].name), top = pieces.length ? A.rank(g.name, pieces, L.of(g.name))[0] : null;
     page(`<section class="page" data-riddle><h2 tabindex="-1">${top ? `你画的${name}` : '这幅还是空的'}</h2>
-      ${top ? `${picture(pieces, 0, 'big')}<p>${top.word === word ? `机器也觉得这是${name}，${pct(top.score)} 像。` : `机器看着更像${esc(g.words[top.word].name)}，${pct(top.score)} 像。朋友也许比它懂你。`}</p>
+      ${top ? `${picture(pieces, 0, 'big')}<p>${top.score < .6 ? `机器拿不准，觉得最像${esc(g.words[top.word].name)}，也只有 ${pct(top.score)}。${top.word === word ? '' : '朋友也许比它懂你。'}` : top.word === word ? `机器也觉得这是${name}，${pct(top.score)} 像。` : `机器看着更像${esc(g.words[top.word].name)}，${pct(top.score)} 像。朋友也许比它懂你。`}</p>
       <p class="note">朋友要从这六个词里猜：${g.words.map(w => esc(w.name)).join('、')}。链接里带着这幅画，发出去就收不回来。</p>` : '<p>一件图元都没放，朋友没法猜。再画一次吧。</p>'}
       <div class="foot">${top ? '<button class="main" id="copy">复制链接，发给朋友猜</button><input id="link" type="text" readonly hidden aria-label="画谜链接，长按可复制">' : ''}${mine ? `<div class="two"><button id="again"${top ? '' : ' class="main"'}>重画这个词</button><button id="other">换个词画</button></div>` : '<button id="other">另画一幅</button>'}<button id="home">回首页</button></div></section>`);
     const $ = id => document.getElementById(id);
@@ -322,7 +322,7 @@
   /* 猜朋友的画。 */
   function solve(r) {
     onOther = null; people = SEAT; const g = Q.create(r); let pick = null;
-    page(`<section class="page guess" data-riddle><h2 tabindex="-1">朋友画的是什么？</h2><p class="note" id="tip" aria-live="polite">看得越少就猜中，越有默契。可以猜错 ${Q.CHANCES - 1} 次。</p><div id="film"></div>
+    page(`<section class="page guess" data-riddle><div class="bar"><h2 tabindex="-1">朋友画的是什么？</h2><button id="later">先不猜</button></div><p class="note" id="tip" aria-live="polite">看得越少就猜中，越有默契。可以猜错 ${Q.CHANCES - 1} 次。</p><div id="film"></div>
       <div class="reel"><span id="step"></span><button id="more">再看一件</button></div>
       <div class="picks">${r.words.map((w, i) => `<button class="pick" data-word="${i}"><b>${i + 1}</b>${esc(w)}<small></small></button>`).join('')}</div>
       <button class="main" id="submit"></button></section>`);
@@ -332,6 +332,7 @@
       app.querySelectorAll('[data-word]').forEach(b => { const w = +b.dataset.word, out = v.wrong.includes(w); b.setAttribute('aria-disabled', out); b.setAttribute('aria-pressed', pick === w); b.querySelector('small').textContent = out ? '不是它' : ''; });
       $('submit').disabled = pick === null; $('submit').textContent = pick === null ? '先选一个词' : `确定猜 ${pick + 1} ${r.words[pick]}`;
     };
+    $('later').onclick = guarded(home); // 链接留着，首页还能再点“来猜”
     $('more').onclick = () => { if (g.more()) { Z.play('drop'); show(); } };
     app.querySelectorAll('[data-word]').forEach(b => { b.onclick = () => { const w = +b.dataset.word; if (g.view().wrong.includes(w)) return; pick = pick === w ? null : w; show(); }; });
     $('submit').onclick = guarded(() => {
@@ -765,8 +766,8 @@
       if (over) return;
       const v = game.view(0), ps = me(v); drawn = v.seq;
       if (relay) { const t = party.turn(); setHTML($('#turn'), marked(t)); $('.goal').style.color = `var(--s${t})`; $('.play').style.setProperty('--me', `var(--s${t})`); }
-      const fresh = solo && !o.guide ? news(v).filter(k => !told.has(k)) : [];
-      if (fresh.length) {
+      const fresh = solo && !o.guide && !(warn && !soft) ? news(v).filter(k => !told.has(k)) : [];
+      if (fresh.length) { // 自己操作的提示先留够时间，对手的消息等它过去再报
         fresh.forEach(k => told.add(k));
         const t = [1, 2].map(s => {
           const to = [0, 1, 2].filter(q => fresh.includes(s + '>' + q)).map(q => SEAT[q].name), shut = fresh.includes(s + '!') ? (v.bonus === s ? '最先收笔' : '收笔了') : '';
