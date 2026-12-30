@@ -444,3 +444,23 @@ test('旧存档：八组题时存下的六人两幅局仍能续玩，重复太�
 test('战绩图排版：每格不重叠、不出界', () => {
   const I = require('../js/poster.js'); for (const cols of [2, 3]) for (const n of [3, 5, 10, 12]) { const L = I.layout({ lines: [[], []], cols, cells: Array(n).fill({}) }); assert.equal(new Set(L.at.map(p => p.x + ',' + p.y)).size, n); for (const p of L.at) assert.ok(p.x >= 0 && p.x + L.side <= L.w && p.y >= L.top && p.y + L.side < L.h - 80); }
 });
+test('作画过程：每步带时刻，猜词插在当时；揭晓前拿不到；续玩后不变，三种玩法都能放', () => {
+  const F = require('../js/film.js'), g = started({ seed: 7, group: 0, targets: [0, 1, 2] }), copy = o => JSON.parse(JSON.stringify(o));
+  g.act(0, { type: 'add', shape: 'rect', x: 3, y: 4 }, 1000); g.act(0, { type: 'resize', id: 1, by: 1 }, 1500); g.act(0, { type: 'resize', id: 1, by: 1 }, 2000); g.act(0, { type: 'add', shape: 'tri', x: 3, y: 1 }, 3000); g.act(0, { type: 'undo' }, 4000); g.act(0, { type: 'guess', to: 1, word: 3 }, 13000);
+  assert.equal(g.film(0), null); assert.equal(g.film(1), null); assert.equal(F.build(g, 1), null, '揭晓前不给'); g.advanceTo(45000);
+  const own = F.build(g, 0); assert.deepEqual(own.filter(s => !s.guess).map(s => [s.t, s.act, s.shape, s.pieces.length]), [[0, 'blank', null, 0], [1000, 'add', 'rect', 1], [2000, 'change', 'rect', 1], [3000, 'add', 'tri', 2], [4000, 'remove', 'tri', 1]], '连着放大只算一步');
+  const v = g.view(0), his = F.build(g, 1), i = his.findIndex(s => s.guess && s.guess.by === 0); assert.deepEqual(his[i].guess, { by: 0, word: 3, hit: false, t: 13000 }); assert.equal(his[i].pieces.length, 3, '13 秒时甲画了三件'); assert.deepEqual(his[his.length - 1].pieces, v.boards[1].pieces);
+  for (const seat of [0, 1, 2]) { const st = F.build(g, seat); assert.ok(st.every((s, k) => !k || s.t >= st[k - 1].t)); for (const s of st.filter(s => s.guess && s.guess.by)) assert.deepEqual(s.pieces, v.reasons.find(r => r.seat === s.guess.by && r.to === seat).why.pieces, '放到猜词那步，就是机器当时看到的画'); }
+  assert.deepEqual(F.build(G.restore({ seed: 7, group: 0, targets: [0, 1, 2] }, copy(g.save())), 0), own);
+  const d = D.createDuo({ seed: 3, group: 0 }); for (let k = 0; k < 2; k++) { const r = d.recorder(d.turn().seat); r.act(0, { type: 'start' }); r.act(0, { type: 'add', shape: 'arc', x: 2, y: 2 }, 900); r.act(0, { type: 'finish' }, 1000); assert.equal(d.film(0), null, '两人都猜完才给'); } while (d.turn().stage === 'guess') { const { seat } = d.turn(); d.guess(seat, [0, 1, 2].find(w => w !== d.view(seat).target)); }
+  assert.deepEqual(F.build(d, 0).map(s => [s.t, !!s.guess]), [[0, false], [900, false], [null, true]]);
+  const p = partyAt(partyMatch(3)), a = p.secret(); p.recorder.act(0, { type: 'add', shape: 'rect', x: 3, y: 3 }, 1000); p.guess(1, (a + 1) % 6, 2000); assert.equal(p.film(), null); p.recorder.act(0, { type: 'add', shape: 'tri', x: 3, y: 1 }, 3000); p.guess(2, a, 4000); assert.deepEqual(F.build(p, 0).map(s => [s.t, s.pieces.length, s.guess ? s.guess.hit : null]), [[0, 0, null], [1000, 1, null], [2000, 1, false], [3000, 2, null], [4000, 2, true]]);
+});
+test('同题挑战：链接往返后题目和甲乙的词、画都相同；改坏的、版本不同的报错；重玩不带对手', () => {
+  const m = M.create({ mode: 'solo', seed: 4294967295, pace: 2, head: 24, avoid: [1, 2, 3] }), scores = [-4, 5, 0, 1, -2], url = M.packDare(m, scores), d = M.unpackDare(url), n = M.accept(d); assert.equal(d.error, ''); assert.deepEqual(d.scores, scores);
+  for (let k = 0; k < 5; k++) { const [a, b] = [m, n].map(q => { const g = M.open(q, k); g.act(0, { type: 'start' }); g.advanceTo(90000); return g; }); assert.deepEqual(a.view(0), b.view(0)); n.rounds[k] = b.save(); }
+  assert.ok(M.valid(JSON.parse(JSON.stringify(n)))); assert.equal(M.valid({ ...n, rival: [1, 2] }), false); assert.equal(M.valid({ ...n, rival: [9, 0, 0, 0, 0] }), false);
+  const r = M.redo(n); assert.equal(r.rival, undefined); assert.equal(r.redo, true); assert.deepEqual(r.groups, n.groups); r.rounds = [M.open(r, 0).save()]; assert.ok(M.valid(r)); assert.equal(M.valid({ ...r, rival: scores }), false);
+  assert.equal(M.unpackDare('#w=a'), null); assert.equal(M.unpackDare(''), null); assert.match(M.unpackDare(url.replace('#c=2', '#c=1')).error, /版本/);
+  for (const bad of ['#c=', '#c=2', url + '.1', url.slice(0, -3), url.replace('-4', '-5'), url.replace('.24.', '.25.'), '#c=2.zzzzzzz.1.0.0_1_2_3_4.0_0_0_0_0', '#c=2.a.1.0.0_0_2_3_4.0_0_0_0_0', '#c=2.a.1.0.0_1_2_3_99.0_0_0_0_0', '#c=2.a.1.0.0_1_2_3_4.0_0_0_0_<b>']) assert.match(M.unpackDare(bad).error, /不完整/, bad);
+});

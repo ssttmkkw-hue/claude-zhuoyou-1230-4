@@ -44,6 +44,7 @@
     return {
       turn, guess, view, round, get phase() { return turn().stage; },
       recorder: seat => { const t = turn(); return t.stage === 'draw' && t.seat === seat ? draws[seat] : null; },
+      film: seat => turn().stage === 'reveal' ? draws[seat].film(0) : null,
       save: () => ({ draws: draws.map(d => d.save()), guesses: guesses.slice() })
     };
   }

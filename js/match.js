@@ -29,6 +29,24 @@
     try { return parseBank(decodeURIComponent(hash.slice(3))); } catch { return { words: [], error: '链接不完整' }; }
   }
 
+  /* 同题挑战：把一局单人的题目、难度和各轮得分变成链接。改了规则或识图（VERSION 变了）的旧链接不能比，会报错。
+     格式为 #c=版本.种子.快慢.让时.词组.得分，后两段各五个数，用下划线隔开。得分是对方浏览器自己写的，只图好玩，不能防改。 */
+  const packDare = (m, scores) => '#c=' + [VERSION, m.seed.toString(36), m.pace, m.head || 0, m.groups.join('_'), scores.join('_')].join('.');
+  const fair = list => Array.isArray(list) && list.length === ROUNDS && list.every(x => Number.isInteger(x) && x >= -4 && x <= 5); // 一轮最少 −4，最多 +5
+  function unpackDare(hash) {
+    if (!/^#c=/.test(hash)) return null;
+    const p = hash.slice(3).split('.'), ints = s => s.split('_').map(x => /^-?\d{1,3}$/.test(x) ? +x : NaN);
+    if (/^\d+$/.test(p[0]) && +p[0] !== VERSION) return { error: '两边的游戏版本不同，请都刷新一下再发' };
+    if (p.length !== 6 || !/^[0-9a-z]{1,7}$/.test(p[1])) return { error: '链接不完整' };
+    const seed = parseInt(p[1], 36), pace = +p[2], head = +p[3], groups = ints(p[4]), scores = ints(p[5]);
+    if (seed > 4294967295 || ![1, 2].includes(pace) || !G.HEADS.includes(head) || groups.length !== ROUNDS || new Set(groups).size !== ROUNDS || !groups.every(i => W.GROUPS[i]) || !fair(scores)) return { error: '链接不完整' };
+    return { seed, pace, head, groups, scores, error: '' };
+  }
+  /* 应战：题目、难度都照对方的来，rival 记下对方各轮的得分。 */
+  const accept = d => ({ v: VERSION, mode: 'solo', seed: d.seed, pace: d.pace, head: d.head, groups: d.groups.slice(), rounds: [], rival: d.scores.slice() });
+  /* 同一批题重玩：已经看过答案，所以记上 redo，不再和朋友比，也不算最好成绩。 */
+  const redo = m => { const { rival, ...rest } = m; return { ...rest, rounds: [], redo: true }; };
+
   /* 把玩家写的一段文字拆成词。空格、换行、逗号、顿号、分号都算分隔，重复的只留一个。error 为空才能用。 */
   function parseBank(text) {
     const words = [...new Set(String(text).split(/[\s,，、;；]+/).filter(Boolean))], long = words.find(w => [...w].length > BANK.len);
@@ -96,6 +114,7 @@
         if (!Array.isArray(m.names) || m.names.length < CROWD.min || m.names.length > CROWD.max || ![1, 2].includes(m.laps) || m.cap !== undefined || m.head) return false;
         const p = parseNames(m.names); if (p.error || p.names.some((s, i) => s !== m.names[i])) return false;
       } else if (m.names !== undefined || m.laps !== undefined) return false;
+      if (m.rival !== undefined && (m.mode !== 'solo' || m.redo || !fair(m.rival)) || m.redo !== undefined && m.redo !== true) return false;
       const n = total(m);
       if (m.groups.length !== n || new Set(m.groups).size < Math.min(n, LEAST) || !m.groups.every(i => W.GROUPS[i])) return false;
       if ((m.cap || m.bank) && m.mode === 'solo' || m.cap !== undefined && m.cap !== FEW) return false;
@@ -129,7 +148,7 @@
       }
     };
   }
-  const api = { FEW, BANK, CROWD, NICK, total, parseNames, packBank, unpackBank, parseBank, hands, bond, ROUNDS, KEY, create, optsOf, open, standings, valid, createStore };
+  const api = { FEW, BANK, CROWD, NICK, total, parseNames, packBank, unpackBank, packDare, unpackDare, accept, redo, parseBank, hands, bond, ROUNDS, KEY, create, optsOf, open, standings, valid, createStore };
   root.QH = Object.assign(root.QH || {}, { match: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

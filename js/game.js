@@ -38,7 +38,7 @@
     const machines = opts.alone ? [] : opts.machines || [1, 2];
     let phase = 'preview', seq = 0, now = -countdown, drawAt = drawEvery, scanAt = head || scanEvery, timeUp = false, score = null;
     const guesses = [], finishes = [], log = [];
-    const seats = SEATS.map(i => ({ target: targets[i], pieces: [], history: [], frames: [], nextId: 1, last: null, guesses: {}, locked: false }));
+    const seats = SEATS.map(i => ({ target: targets[i], pieces: [], history: [], frames: [], times: [], nextId: 1, last: null, guesses: {}, locked: false }));
     const plans = SEATS.map(i => { // 仅画者执行用，不进入任何视图
       const ps = group.words[targets[i]].protos;
       return !machines.includes(i) ? [] : ps[Math.floor(rand() * ps.length)].slice();
@@ -90,7 +90,7 @@
       }
       if (a.type === 'undo') {
         if (!me.history.length) return no('没有可撤销的步骤');
-        me.pieces = me.history.pop(); me.last = null; me.frames.push(me.pieces); return record(seat, a);
+        me.pieces = me.history.pop(); me.last = null; me.frames.push(me.pieces); me.times.push(now); return record(seat, a);
       }
       const i = me.pieces.findIndex(p => p.id === a.id), cur = me.pieces[i];
       let next = me.pieces.slice(), id = a.id;
@@ -120,8 +120,8 @@
       if (a.type === 'add') me.nextId++;
       // 连着给同一件调大小、或用键盘细移（fine）算一步：撤销一次就回到调之前，双人回放也只算一帧
       const run = a.type === 'resize' || a.type === 'move' && a.fine ? a.type + id : null, same = run && me.last === run; me.last = run;
-      if (same) me.frames.pop(); else me.history.push(me.pieces);
-      me.pieces = next; me.frames.push(next); record(seat, a);
+      if (same) { me.frames.pop(); me.times.pop(); } else me.history.push(me.pieces);
+      me.pieces = next; me.frames.push(next); me.times.push(now); record(seat, a);
       return { ok: true, id };
     }
 
@@ -167,7 +167,9 @@
     const save = () => ({ acts: log.filter(l => l.seat === 0).map(l => [l.t, l.action]), t: now });
     /* 每次有效编辑后的画面，按先后排列，供双人回放。 */
     const frames = seat => JSON.parse(JSON.stringify(seats[seat].frames));
-    return { act, advanceTo, view, checkGuess, save, frames, log: () => JSON.parse(JSON.stringify(log)), get phase() { return phase; }, get seq() { return seq; }, seed, round, groupIndex: W.GROUPS.indexOf(group) };
+    /* 揭晓后才给的作画过程，带每一步的时刻；揭晓前返回 null，机器和别席都拿不到。 */
+    const film = seat => phase === 'reveal' ? frames(seat).map((pieces, i) => ({ t: seats[seat].times[i], pieces })) : null;
+    return { act, advanceTo, view, checkGuess, save, frames, film, log: () => JSON.parse(JSON.stringify(log)), get phase() { return phase; }, get seq() { return seq; }, seed, round, groupIndex: W.GROUPS.indexOf(group) };
   }
   /* 由存档重建；存档里若有不合法的动作，返回 null。 */
   function restore(opts, saved) {

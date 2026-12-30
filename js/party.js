@@ -54,7 +54,7 @@
       if (!run(saved.acts.length)) return null;
       rec.advanceTo(saved.t);
     }
-    return { recorder: rec, secret: () => answer, barred, guess, worth, view, save, drawer, round, get phase() { return rec.phase; } };
+    return { recorder: rec, secret: () => answer, barred, guess, worth, view, save, film: () => rec.film(0), drawer, round, get phase() { return rec.phase; } };
   }
   const api = { createParty, EARLY, LATE, WRONG };
   root.QH = Object.assign(root.QH || {}, { party: api });

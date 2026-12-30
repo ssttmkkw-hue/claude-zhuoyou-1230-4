@@ -47,6 +47,25 @@ svg{display:block}
 .verdicts .miss{font-weight:700}
 .looks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 
+.result .three{grid-column:1/-1;color:var(--ink);display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.result .three button{padding:0 2px;font-size:15px}
+.result .wide{grid-column:1/-1;color:var(--ink)}
+.reveal button{color:var(--ink)}
+
+/* 作画过程 */
+.screen{display:grid}
+#filmbox .big{width:min(100%,max(150px,100dvh - 400px),330px)}
+.caption{text-align:center;font-size:17px;min-height:1.45em}.caption.call{font-weight:700}
+.scrub{width:100%;height:44px;margin:0;accent-color:var(--s0);touch-action:pan-y}
+.marks{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.marks button{padding:4px 6px;font-size:15px;line-height:1.25;overflow-wrap:anywhere}
+.marks span{display:inline-block}
+.marks button[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:-3px}
+.gift.dare{display:grid;gap:8px;font-weight:400}
+
+/* 横屏能滚动着用，只提醒一句；作画台另有停表 */
+@media (orientation:landscape) and (max-height:449px) and (pointer:coarse){.page::before{content:"把手机竖过来更好看";font-size:14px;font-weight:700;text-align:center}}
+
 /* 首页选项 */
 .page .start{margin-top:0}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
