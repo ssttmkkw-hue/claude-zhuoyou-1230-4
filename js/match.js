@@ -15,6 +15,14 @@
   /* 限定图元：每轮只给两种，双方一样。圆配弧什么直边都没有，太难，不出；九种搭配轮完才重复。 */
   const PAIRS = S.SHAPE_IDS.flatMap((a, i) => S.SHAPE_IDS.slice(i + 1).map(b => [a, b])).filter(p => p.join() !== 'circle,arc');
   const kitOf = (m, k) => G.shuffled(PAIRS, G.rng(m.seed ^ 0x3c6ef372))[k % PAIRS.length];
+  /* 单人局的限定图元：每轮给三种。两种太少，多数词组里凑不出三个画得成的词。
+     只用“至少三个词有现成画法”的搭配，三席的词也从这几个里抽，所以谁都画得出来，机器也认得。 */
+  const TRIOS = S.SHAPE_IDS.flatMap((a, i, all) => all.slice(i + 1).flatMap((b, j) => all.slice(i + j + 2).map(c => [a, b, c])));
+  const fits = (group, kit) => W.GROUPS[group].words.flatMap((w, i) => w.protos.some(p => p.every(q => kit.includes(q[0]))) ? [i] : []);
+  function soloKit(m, k) {
+    const r = G.rng((m.seed ^ 0x51ed270b) + k * 7919), able = TRIOS.filter(t => fits(m.groups[k], t).length >= 3), kit = able[Math.floor(r() * able.length)];
+    return { kit, targets: G.shuffled(fits(m.groups[k], kit), r).slice(0, 3) };
+  }
   const BANK = { min: 6, max: 60, len: 8 }; // 自己出题：至少几个词、最多几个词、每个词最长几个字
 
   const CROWD = { min: 3, max: 6, len: 4, relay: 4 }; // 聚会局：几个人，名字最长几个字，接力至少几个人（两人画，至少两人猜）
@@ -24,8 +32,26 @@
     const names = list.map((s, i) => [...String(s).replace(/\s+/g, '')].slice(0, CROWD.len).join('') || NICK[i]), twin = names.find((s, i) => names.indexOf(s) < i);
     return { names, error: twin ? `有两个人都叫“${twin}”，请改一个` : '' };
   }
-  /* 一局共几轮；聚会局按幅数算，每人画 laps 幅。 */
-  const total = m => m.mode === 'party' ? m.names.length * m.laps : ROUNDS;
+  /* 一局共几轮；聚会局按幅数算，每人画 laps 幅；每日一题只有一轮。 */
+  const total = m => m.daily ? 1 : m.mode === 'party' ? m.names.length * m.laps : ROUNDS;
+
+  /* 每日一题：题目只由日期定，所以不用联网，同一天谁打开都一样。日期按本机当地的算，写成 20261230 这样。
+     词组每十二天轮一遍，不会连着几天出同一组。难度固定为普通、45 秒，也不用教过的画法，这样才好比。 */
+  const DAILY = { head: 12, pace: 1 };
+  const dayKey = d => String(d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate());
+  const dayNo = key => { if (!/^20\d{6}$/.test(key)) return NaN; const p = [+key.slice(0, 4), +key.slice(4, 6) - 1, +key.slice(6)], d = new Date(Date.UTC(...p)); return d.getUTCMonth() === p[1] && d.getUTCDate() === p[2] ? d.getTime() / 864e5 : NaN; };
+  const dayName = key => `${+key.slice(4, 6)}月${+key.slice(6)}日`;
+  function daily(key) {
+    const n = dayNo(key), size = W.GROUPS.length; if (Number.isNaN(n)) return null;
+    const deck = c => G.shuffled(W.GROUPS.map((_, i) => i), G.rng(c + 977)), at = n % size, cycle = Math.floor(n / size), today = deck(cycle);
+    if (today[0] === deck(cycle - 1)[size - 1]) [today[0], today[1]] = [today[1], today[0]]; // 两遍相接处也不重复
+    return { v: VERSION, mode: 'solo', seed: Math.floor(G.rng(n)() * 4294967296), ...DAILY, groups: [today[at]], rounds: [], daily: key };
+  }
+  /* 连着玩了几天。days 为 { 日期: 得分 }；今天还没玩时，从昨天往回数。 */
+  function streak(days, today) {
+    const got = new Set(Object.keys(days).map(dayNo)); let n = dayNo(today), c = 0; if (!got.has(n)) n--;
+    while (got.has(n)) { c++; n--; } return c;
+  }
 
   /* 把词库变成可以发给朋友的链接。词放在 # 后面，浏览器不会把这一段发给服务器。 */
   const packBank = words => '#w=' + encodeURIComponent(words.join(' '));
@@ -45,30 +71,41 @@
     const pics = parts.map(s => (s.match(/.{7}/g) || []).map((c, i) => ({ id: i + 1, shape: S.SHAPE_IDS[c[0]], x: parseInt(c.slice(1, 3), 36) / 20, y: parseInt(c.slice(3, 5), 36) / 20, size: parseInt(c[5], 36) / 2, rot: c[6] * 45 })));
     return pics.flat().every(p => p.x <= S.GRID && p.y <= S.GRID && p.size >= S.MIN_SIZE && p.size <= S.MAX_SIZE) ? pics.map(ps => ps.map(S.clamp)) : null;
   }
-  const picsOf = m => m.mode === 'duo' ? ROUNDS * 2 : ROUNDS; // 链接里带几幅画：单人每轮一幅，双人每轮两幅
+  const picsOf = m => total(m) * (m.mode === 'duo' ? 2 : 1); // 链接里带几幅画：单人每轮一幅，双人每轮两幅
 
   /* 同题挑战：把一局的题目、设置、各轮得分和画变成链接。改了规则或识图（VERSION 变了）的旧链接不能比，会报错。
-     单人为 #c=版本.种子.快慢.难度.词组.得分.画，双人为 #d=，第四段改成每幅限几件（不限为 0，限定图元为 9）。最后一段可以没有，早先的链接就不带画。
+     单人为 #c=版本.种子.快慢.难度.词组.得分.画，双人为 #d=，第四段改成每幅限几件（不限为 0，限定图元为 9）；单人的限定图元在难度上加 100。最后一段可以没有，早先的链接就不带画。
+     每日一题为 #t=版本.日期.词组.得分.画，题目由日期算出，词组只用来核对两边题库一样。
      得分是对方浏览器自己写的，只图好玩，不能防改。 */
-  const packDare = (m, scores, pics) => (m.mode === 'duo' ? '#d=' : '#c=') + [VERSION, m.seed.toString(36), m.pace, (m.mode === 'duo' ? m.kit ? KIT : m.cap : m.head) || 0, m.groups.join('_'), scores.join('_'), ...pics ? [packPics(pics)] : []].join('.');
-  const fair = (list, mode) => Array.isArray(list) && list.length === ROUNDS && list.every(x => Number.isInteger(x) && (mode === 'duo' ? x >= 0 && x <= 2 : x >= -4 && x <= 5)); // 单人一轮最少 −4，最多 +5；双人是猜中几次
+  const packDare = (m, scores, pics) => m.daily ? '#t=' + [VERSION, m.daily, m.groups[0], scores[0], packPics(pics)].join('.') : (m.mode === 'duo' ? '#d=' : '#c=') + [VERSION, m.seed.toString(36), m.pace, (m.mode === 'duo' ? m.kit ? KIT : m.cap : (m.head || 0) + (m.kit ? 100 : 0)) || 0, m.groups.join('_'), scores.join('_'), ...pics ? [packPics(pics)] : []].join('.');
+  const fair = (list, mode, n = ROUNDS) => Array.isArray(list) && list.length === n && list.every(x => Number.isInteger(x) && (mode === 'duo' ? x >= 0 && x <= 2 : x >= -4 && x <= 5)); // 单人一轮最少 −4，最多 +5；双人是猜中几次
   function unpackDare(hash) {
-    if (!/^#[cd]=/.test(hash)) return null;
+    if (!/^#[cdt]=/.test(hash)) return null;
     const mode = hash[1] === 'd' ? 'duo' : 'solo';
     const p = hash.slice(3).split('.'), ints = s => s.split('_').map(x => /^-?\d{1,3}$/.test(x) ? +x : NaN);
     if (/^\d+$/.test(p[0]) && +p[0] !== VERSION) return { error: '两边的游戏版本不同，请都刷新一下再发' };
+    if (hash[1] === 't') {
+      const m = daily(p[1] || ''); if (!m || p.length !== 5 || !/^\d+$/.test(p[2]) || !fair(ints(p[3]), 'solo', 1) || !unpackPics(p[4], 1)) return { error: '链接不完整' };
+      return m.groups[0] !== +p[2] ? { error: '两边的游戏版本不同，请都刷新一下再发' } : { ...m, scores: ints(p[3]), pics: p[4], error: '' };
+    }
     if (![6, 7].includes(p.length) || !/^[0-9a-z]{1,7}$/.test(p[1])) return { error: '链接不完整' };
-    const seed = parseInt(p[1], 36), pace = +p[2], knob = +p[3], groups = ints(p[4]), scores = ints(p[5]);
+    const seed = parseInt(p[1], 36), pace = +p[2], trio = mode === 'solo' && +p[3] >= 100, knob = +p[3] - (trio ? 100 : 0), groups = ints(p[4]), scores = ints(p[5]);
     if (seed > 4294967295 || ![1, 2].includes(pace) || !/^\d+$/.test(p[3]) || !(mode === 'duo' ? [0, FEW, KIT] : G.HEADS).includes(knob) || groups.length !== ROUNDS || new Set(groups).size !== ROUNDS || !groups.every(i => W.GROUPS[i]) || !fair(scores, mode)) return { error: '链接不完整' };
-    const head = mode === 'duo' ? 0 : knob, kit = mode === 'duo' && knob === KIT, cap = mode === 'duo' && !kit && knob || undefined; if (p.length === 7 && !unpackPics(p[6], picsOf({ mode }), cap)) return { error: '链接不完整' };
+    const head = mode === 'duo' ? 0 : knob, kit = trio || mode === 'duo' && knob === KIT, cap = mode === 'duo' && !kit && knob || undefined; if (p.length === 7 && !unpackPics(p[6], picsOf({ mode }), cap)) return { error: '链接不完整' };
     return { mode, seed, pace, head, ...cap && { cap }, ...kit && { kit }, groups, scores, ...p.length === 7 && { pics: p[6] }, error: '' };
   }
   /* 应战：题目、设置都照对方的来，rival 记下对方各轮的得分，pics 是对方的画（压缩后的文字），揭晓后才拿出来比。 */
-  const accept = d => ({ v: VERSION, mode: d.mode, seed: d.seed, pace: d.pace, head: d.head, ...d.cap && { cap: d.cap }, ...d.kit && { kit: true }, groups: d.groups.slice(), rounds: [], rival: d.scores.slice(), ...d.pics !== undefined && { pics: d.pics } });
+  const accept = d => ({ v: VERSION, mode: d.mode, seed: d.seed, pace: d.pace, head: d.head, ...d.cap && { cap: d.cap }, ...d.kit && { kit: true }, ...d.daily && { daily: d.daily }, groups: d.groups.slice(), rounds: [], rival: d.scores.slice(), ...d.pics !== undefined && { pics: d.pics } });
   /* 朋友第 k 轮的画，按席位排；没有就返回 null。 */
-  const theirs = (m, k) => { if (m.pics === undefined) return null; const n = picsOf(m) / ROUNDS; return unpackPics(m.pics, picsOf(m), m.cap).slice(k * n, k * n + n); };
-  /* 同一批题重玩：已经看过答案，所以记上 redo，不再和朋友比，也不算最好成绩。 */
-  const redo = m => { const { rival, pics, star, ...rest } = m; return { ...rest, rounds: [], redo: true }; };
+  const theirs = (m, k) => { if (m.pics === undefined) return null; const n = picsOf(m) / total(m); return unpackPics(m.pics, picsOf(m), m.cap).slice(k * n, k * n + n); };
+  /* 同一批题重玩：已经看过答案，所以记上 redo，不再和朋友比，也不算最好成绩。给了 book 就换上最新教过的画法，好马上验证机器学会了没有。 */
+  const redo = (m, book) => { const { rival, pics, star, taught, ...rest } = m, now = book && !m.daily && m.mode === 'solo' ? lessons(book, m.groups) : []; return { ...rest, rounds: [], redo: true, ...now.length && { taught: now } }; };
+
+  /* 教过的画法。book 为全部记录 [{ g: 词组 id, w: 词, p: 压缩后的画 }]，由远到近；开局时把这一局用得上的抄进存档，记作 [词组序号, 词号, 画]，之后再教也不影响这一局的重放。 */
+  const LESSONS = 2, LEARN_MIN = 2; // 每个词最多记几幅，每幅至少几件
+  const lessons = (book, groups) => book.flatMap(b => { const i = W.GROUPS.findIndex(g => g.id === b.g), w = i < 0 ? -1 : W.GROUPS[i].words.findIndex(x => x.name === b.w); return groups.includes(i) && w >= 0 ? [[i, w, b.p]] : []; });
+  const learnt = (m, group) => { const mine = (m.taught || []).filter(t => t[0] === group); return mine.length ? W.GROUPS[group].words.map((_, w) => mine.filter(t => t[1] === w).map(t => unpackPics(t[2], 1)[0])) : undefined; };
+  const lawful = m => Array.isArray(m.taught) && m.taught.length > 0 && m.mode === 'solo' && !m.rival && !m.daily && m.taught.every(t => Array.isArray(t) && t.length === 3 && m.groups.includes(t[0]) && Number.isInteger(t[1]) && t[1] >= 0 && t[1] < 6 && (unpackPics(t[2], 1) || [[]])[0].length >= LEARN_MIN && m.taught.filter(x => x[0] === t[0] && x[1] === t[1]).length <= LESSONS);
 
   /* 把玩家写的一段文字拆成词。空格、换行、逗号、顿号、分号都算分隔，重复的只留一个。error 为空才能用。 */
   function parseBank(text) {
@@ -89,13 +126,14 @@
   }
 
   /* first 可指定首轮词组，avoid 为近来玩过的词组，由远到近；没玩过的先出，不够再从最久没玩的补。
-     双人和聚会局另可给 cap（每幅最多几件）或 kit（每轮只给两种图元），以及 bank（玩家自己写的词）；聚会局要给 names（按座次）和 laps（每人画几幅），也可给 relay（两人接力）。 */
-  function create({ mode, seed, pace = 1, head = 0, first, avoid = [], cap, kit, bank, names, laps, relay }) {
+     双人和聚会局另可给 cap（每幅最多几件）或 kit（每轮只给两种图元），以及 bank（玩家自己写的词）；聚会局要给 names（按座次）和 laps（每人画几幅），也可给 relay（两人接力）。单人局可给 kit（每轮只给三种图元）和 book（教过机器的画法）。 */
+  function create({ mode, seed, pace = 1, head = 0, first, avoid = [], cap, kit, bank, names, laps, relay, book }) {
     const all = G.shuffled(W.GROUPS.map((_, i) => i), G.rng(seed ^ 0x5bd1e995));
     let order = [...all.filter(i => !avoid.includes(i)), ...new Set(avoid.filter(i => W.GROUPS[i]))];
     if (first !== undefined) order = [first, ...order.filter(i => i !== first)];
     const m = { v: VERSION, mode, seed: seed >>> 0, pace, head, groups: [], rounds: [], ...cap && { cap }, ...bank && { bank }, ...kit && { kit: true }, ...names && { names, laps }, ...relay && { relay: true } };
     m.groups = Array.from({ length: total(m) }, (_, i) => order[i % order.length]); // 题库若比一局的幅数少，才会重复用词组
+    const taught = book && mode === 'solo' ? lessons(book, m.groups) : []; if (taught.length) m.taught = taught;
     return m;
   }
   /* 聚会局第 k 幅要画的词号。词组第二次出现时，换一个没画过的。 */
@@ -106,7 +144,7 @@
   function optsOf(m, k) {
     let seed = m.seed; const r = G.rng(m.seed);
     for (let i = 0; i < k; i++) seed = Math.floor(r() * 4294967296);
-    return { seed, group: m.groups[k], round: k, pace: m.pace, head: m.head || 0, ...m.cap && { cap: m.cap }, ...m.kit && { kit: kitOf(m, k) }, ...m.relay && { relay: true }, ...m.mode === 'party' && { people: m.names.length, targets: [partyTarget(m, k)] }, ...m.bank && hands(m)[k], ...isWild(m.bank) && { title: '脑洞词' } }; // 旧档没有 head，按不让时算
+    return { seed, group: m.groups[k], round: k, pace: m.pace, head: m.head || 0, ...m.cap && { cap: m.cap }, ...m.kit && (m.mode === 'solo' ? soloKit(m, k) : { kit: kitOf(m, k) }), ...m.taught && { taught: learnt(m, m.groups[k]) }, ...m.relay && { relay: true }, ...m.mode === 'party' && { people: m.names.length, targets: [partyTarget(m, k)] }, ...m.bank && hands(m)[k], ...isWild(m.bank) && { title: '脑洞词' } }; // 旧档没有 head，按不让时算
   }
   /* 打开第 k 轮：有存档就重放，否则新开。重放不通过返回 null。 */
   function open(m, k) {
@@ -137,13 +175,15 @@
         if (!Array.isArray(m.names) || m.names.length < CROWD.min || m.names.length > CROWD.max || ![1, 2].includes(m.laps) || m.head || m.relay && m.names.length < CROWD.relay) return false;
         const p = parseNames(m.names); if (p.error || p.names.some((s, i) => s !== m.names[i])) return false;
       } else if (m.names !== undefined || m.laps !== undefined || m.relay !== undefined) return false;
-      if (m.rival !== undefined && (m.mode === 'party' || m.bank || m.redo || !fair(m.rival, m.mode)) || m.redo !== undefined && m.redo !== true) return false;
+      if (m.daily !== undefined && !((d, s) => d && m.mode === 'solo' && !m.kit && m.head === d.head && m.pace === d.pace && m.seed === d.seed && s(m.groups) === s(d.groups))(daily(String(m.daily)), String)) return false;
+      if (m.taught !== undefined && !lawful(m)) return false;
+      if (m.rival !== undefined && (m.mode === 'party' || m.bank || m.redo || !fair(m.rival, m.mode, total(m))) || m.redo !== undefined && m.redo !== true) return false;
       if (m.pics !== undefined && (!m.rival || !unpackPics(m.pics, picsOf(m), m.cap))) return false;
       const n = total(m);
       if (m.groups.length !== n || new Set(m.groups).size < Math.min(n, LEAST) || !m.groups.every(i => W.GROUPS[i])) return false;
       if ([m.kit, m.relay].some(x => x !== undefined && x !== true) || m.kit && m.cap !== undefined) return false;
       if (m.star !== undefined && !(m.mode !== 'solo' && Number.isInteger(m.star.k) && m.star.k >= 0 && m.star.k < n && Number.isInteger(m.star.seat) && m.star.seat >= 0 && m.star.seat < (m.mode === 'duo' ? 2 : m.names.length))) return false; // 大家选出的最妙一幅
-      if ((m.cap || m.kit || m.bank) && m.mode === 'solo' || m.cap !== undefined && m.cap !== FEW) return false;
+      if ((m.cap || m.bank) && m.mode === 'solo' || m.cap !== undefined && m.cap !== FEW) return false;
       if (m.bank !== undefined) { const p = parseBank(m.bank.join(' ')); if (p.error || p.words.length !== m.bank.length) return false; }
       if (!m.rounds.length || m.rounds.length > n) return false;
       return m.rounds.every((_, k) => { const g = open(m, k); return g && (k === m.rounds.length - 1 || g.phase === 'reveal'); });
@@ -174,7 +214,7 @@
       }
     };
   }
-  const api = { kitOf, PAIRS, FEW, BANK, CROWD, NICK, total, parseNames, packBank, unpackBank, isWild, theirs, packDare, unpackDare, accept, redo, parseBank, hands, bond, ROUNDS, KEY, create, optsOf, open, standings, valid, createStore };
+  const api = { soloKit, dayKey, dayNo, dayName, daily, streak, packPics, unpackPics, LESSONS, LEARN_MIN, kitOf, PAIRS, FEW, BANK, CROWD, NICK, total, parseNames, packBank, unpackBank, isWild, theirs, packDare, unpackDare, accept, redo, parseBank, hands, bond, ROUNDS, KEY, create, optsOf, open, standings, valid, createStore };
   root.QH = Object.assign(root.QH || {}, { match: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

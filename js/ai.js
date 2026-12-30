@@ -79,13 +79,15 @@
     if (!books.has(groupName)) books.set(groupName, W.GROUPS.find(g => g.name === groupName).words.map(w => w.protos.map(p => features(toPieces(p)))));
     return books.get(groupName);
   }
-  /* 逐词打分，每词取最像的一套画法，从高到低排；同分按编号。同一幅画会被反复看，结果记下来。 */
-  function rank(groupName, pieces) {
-    const key = groupName + '|' + pieces.map(p => [p.shape, p.x, p.y, p.size, p.rot].join()).join('|');
+  const sign = pieces => pieces.map(p => [p.shape, p.x, p.y, p.size, p.rot].join()).join('|');
+  /* 逐词打分，每词取最像的一套画法，从高到低排；同分按编号。同一幅画会被反复看，结果记下来。
+     taught 为玩家教过的画法，按词号排，每词若干幅，和题库画法一样用；没有就不传。 */
+  function rank(groupName, pieces, taught) {
+    const key = groupName + '|' + sign(pieces) + (taught ? '#' + taught.map(l => l.map(sign).join('/')).join('#') : '');
     if (!ranks.has(key)) {
       if (ranks.size > 3000) ranks.clear();
       const f = features(pieces);
-      ranks.set(key, book(groupName).map((protos, word) => protos.map((g, proto) => ({ word, proto, ...compare(f, g) })).reduce((a, b) => b.score > a.score ? b : a))
+      ranks.set(key, book(groupName).map((protos, word) => [...protos, ...(taught ? taught[word].map(features) : [])].map((g, proto) => ({ word, proto, ...compare(f, g) })).reduce((a, b) => b.score > a.score ? b : a))
         .sort((a, b) => b.score - a.score || a.word - b.word));
     }
     return ranks.get(key).map(r => ({ ...r }));
@@ -97,7 +99,7 @@
     if (view.phase !== 'play' || view.locked) return out;
     const late = view.now >= view.limit * (1 - LATE_SHARE) - EPS;
     let open = view.boards.map((b, to) => ({ to, pieces: b.pieces })).filter(b => b.to !== view.seat && !(b.to in view.guesses) && b.pieces.length)
-      .map(b => ({ ...b, ranked: rank(view.groupName, b.pieces) }));
+      .map(b => ({ ...b, ranked: rank(view.groupName, b.pieces, view.taught) }));
     while (open.length) {
       const ready = open.map(b => {
         const [top, next] = b.ranked.filter(r => !used.includes(r.word)), second = next ? next.score : 0;
@@ -111,7 +113,7 @@
     }
     return out;
   }
-  const api = { STYLES, LATE_SHARE, features, compare, rank, decide, toPieces };
+  const api = { STYLES, LATE_SHARE, book, features, compare, rank, decide, toPieces };
   root.QH = Object.assign(root.QH || {}, { ai: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

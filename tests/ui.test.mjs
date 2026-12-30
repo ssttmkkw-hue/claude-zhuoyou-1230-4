@@ -1,13 +1,24 @@
 // 运行：node tests/ui.test.mjs   需要本机 Chrome（可用 CHROME=路径 指定）。截图写入系统临时目录。
-import { spawn } from 'node:child_process';
+// 默认同时开几个浏览器分着跑；JOBS=1 改为一个接一个，ONLY=关键字 只跑部分用例。
+import { fork, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFile, mkdtemp, rm, mkdir } from 'node:fs/promises';
-import { writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { availableParallelism, tmpdir } from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
 import { createRequire } from 'node:module';
 const need = createRequire(import.meta.url), G = need('../js/game.js'), M = need('../js/match.js'), A = need('../js/ai.js'), W = need('../js/words.js');
+
+/* 分着跑：各进程按顺序往下走，用建目录抢占用例，谁先建成归谁，所以快的会自动多做。 */
+const JOBS = +process.env.JOBS || Math.max(1, Math.min(4, availableParallelism() >> 1));
+if (JOBS > 1 && !process.env.ONLY && !process.env.QUHUA_CLAIMS) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'quhua-claims-')), t0 = Date.now();
+  const runs = await Promise.all(Array.from({ length: JOBS }, () => new Promise(done => { let passed = 0; const c = fork(import.meta.filename, { env: { ...process.env, QUHUA_CLAIMS: dir } }); c.on('message', m => { passed = m.passed; }); c.on('exit', code => done({ code, passed })); })));
+  await rm(dir, { recursive: true, force: true }); const bad = runs.filter(r => r.code !== 0).length, n = runs.reduce((a, r) => a + r.passed, 0);
+  console.log(`\n${bad ? `有 ${bad} 个进程没跑完，它们后面的用例可能没有执行；` : ''}${n} 项通过，另有每个进程各查一次控制台与请求。${JOBS} 个浏览器，共 ${((Date.now() - t0) / 1000).toFixed(0)} 秒`);
+  process.exit(bad ? 1 : 0);
+}
 
 const ROOT = path.resolve(import.meta.dirname, '..'), SUB = '/sub/quhua/';
 const SHOTS = path.join(tmpdir(), 'quhua-shots'); await mkdir(SHOTS, { recursive: true });
@@ -95,12 +106,19 @@ async function duoRound(k, shots) {
   assert.match(await text(), new RegExp(`这一轮猜中 ${n}/2`)); await look('揭晓'); await sleep(520); return n;
 }
 // 只跑部分用例：ONLY=关键字 node tests/ui.test.mjs（后几项彼此独立，可单独跑）
-const ONLY = process.env.ONLY && new RegExp(process.env.ONLY);
-let passed = 0; const step = async (name, f) => { if (ONLY && !ONLY.test(name)) return; const t0 = Date.now(); try { await f(); passed++; console.log('✓', name, ((Date.now() - t0) / 1000).toFixed(1) + 's'); } catch (e) { await shot('失败').catch(() => {}); console.error('✗', name); throw e; } };
+const ONLY = process.env.ONLY && new RegExp(process.env.ONLY), CLAIMS = process.env.QUHUA_CLAIMS, LAST = '控制台无错误';
+/* 接着上一项的页面往下做的用例，要和上一项归同一个进程。同一视口的头几项也是连着的。 */
+const FOLLOWS = { 时间到自动揭晓: '切后台十秒', 断网后仍能换题: '两个标签页' }, claimed = new Map();
+const unitOf = name => name.match(/^\d+×\d+(?= )/)?.[0] || FOLLOWS[name.slice(0, 7)] || FOLLOWS[name.slice(0, 6)] || name.split('：')[0] + (/^(战绩图|作画过程|界面案例)/.test(name) ? name : '');
+const mine = unit => { if (!CLAIMS) return true; if (!claimed.has(unit)) { let got = true; try { mkdirSync(path.join(CLAIMS, Buffer.from(unit).toString('hex').slice(0, 200))); } catch { got = false; } claimed.set(unit, got); } return claimed.get(unit); };
+let passed = 0, unit0 = null; const step = async (name, f) => {
+  const unit = unitOf(name); if (ONLY && !ONLY.test(name) || !name.startsWith(LAST) && !mine(unit)) return;
+  if (unit !== unit0 && !/^\d+×/.test(name) && !name.startsWith(LAST)) await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 2, mobile: true }); // 每项都从小屏开始，与先后无关
+  unit0 = unit; const t0 = Date.now(); try { await f(); passed++; console.log('✓', name, ((Date.now() - t0) / 1000).toFixed(1) + 's'); } catch (e) { await shot('失败-' + name.slice(0, 12).replace(/\W+/g, m => m.replace(/[\\/ ]/g, ''))).catch(() => {}); console.error('✗', name); throw e; } };
 
 try {
   for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
-    const at = `${w}×${h} `;
+    const at = `${w}×${h} `; if (!mine(`${w}×${h}`)) continue;
     await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true });
     await open('?seed=7&group=0');
     await step(at + '开始页、看题页布局', async () => {
@@ -454,6 +472,31 @@ try {
     await open('?seed=7&group=0'); await tap('[name=mode][value=duo]'); await tap('#go'); for (let i = 0; i < 2; i++) { await sleep(520); await tap('#take'); await draw(); await tap('[data-tool=tri]'); await tapCell(2.5, 2.5); if (!i) { await layout('宽屏双人'); assert.ok((await at('#board'))[2] >= 290); await shot(`${w}-79宽屏双人`); } await hold('#finish', 850); }
     await sleep(900); await layout('宽屏回放'); assert.ok((await at('#film .big'))[1] <= (await at('.picks'))[0]); await shot(`${w}-80宽屏回放`); await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 568, deviceScaleFactor: 2, mobile: true });
   });
+  await step('每日一题：首页能进，只有一轮，成绩只记一次，能发给朋友；重画不记', async () => {
+    const day = M.dayKey(new Date()), d = M.daily(day), saved = () => js(`localStorage.getItem('quhua.daily')`); await open('?'); await layout('每日首页', true); await shot('320-90每日首页'); await tap('#today'); assert.match(await text(), /每日一题，\d+月\d+日/); assert.match(await text(), new RegExp(W.GROUPS[d.groups[0]].name)); await layout('每日看题', true);
+    await draw(); await tap('[data-tool=circle]'); await tapCell(2.5, 2.5); await open('?e=1', true); assert.match(await js(`document.querySelector('#today').textContent`), /接着玩今天的题/); await tap('#today'); assert.match(await js(`document.querySelector('#pause').innerText`), /已暂停|接着玩/); await tap('#resume'); assert.equal(await count(), 1); await toResult();
+    const log = JSON.parse(await saved()), n = log.days[day]; assert.equal(typeof n, 'number'); await layout('每日揭晓', true); await tap('#next'); assert.match(await text(), /这道题你得了/); assert.match(await js(`document.querySelector('#streak').textContent`), /今天的题做完了/); await layout('每日成绩', true); await shot('320-91每日成绩'); await sleep(520);
+    await js(`Object.defineProperty(navigator,'clipboard',{configurable:true,value:undefined});document.execCommand=()=>false`); await tap('#dare'); const sent = await js(`document.querySelector('#link').value`); assert.match(sent, /#t=2\.\d{8}\./); await tap('[data-round="0"]'); assert.match(await text(), /甲画的是/); await sleep(520); await tap('#next'); await sleep(520); await tap('#poster'); assert.equal(await js(`document.querySelector('#posterbox').open`), true); await shot('320-92每日战绩图'); await js(`document.querySelector('#posterbox').close()`);
+    const before = await saved(); await tap('#again-same'); await draw(); await toResult(); await tap('#next'); assert.match(await text(), /重画得了[^]*不记成绩/); assert.equal(await js(`!!document.querySelector('#dare')`), false); assert.equal(await saved(), before); await layout('每日重画', true);
+    await open('?e=2', true); assert.match(await text(), /今天得了 [^]*连着玩了 1 天/); await tap('#today'); assert.match(await text(), /这道题你得了/);
+    const hash = sent.slice(sent.indexOf('#')); await open('?e=3&head=0' + hash, true); assert.match(await text(), /每日一题，朋友拿了[^]*你拿了/); await layout('都玩过的挑战', true); await tap('#accept'); assert.match(await text(), /和朋友打成平手/); assert.equal(await js(`document.querySelectorAll('.twin').length`), 1); await layout('每日对照', true); await shot('320-93每日对照');
+    await open('?e=4&head=0' + hash, false); assert.match(await text(), /同一道题，只玩一轮/); assert.equal(await js(`!!document.querySelector('#today')`), false); await tap('#accept'); assert.doesNotMatch(await text(), /朋友/); await draw(); await toResult(); assert.match(await js(`document.querySelector('#versus').textContent`), /你 .+，朋友 /); assert.equal(await js(`document.querySelectorAll('.twin').length`), 1); assert.ok(day in JSON.parse(await saved()).days, '应战也算今天的成绩');
+    await open('?e=5', false); await js(`{const d=n=>{const t=new Date();t.setDate(t.getDate()-n);return QH.match.dayKey(t)};localStorage.setItem('quhua.daily',JSON.stringify({days:{[d(1)]:2,[d(2)]:-1,[d(4)]:0,x:1}}))}`); await open('?e=6', true); assert.match(await text(), /你已经连着玩了 2 天/);
+  });
+  await step('教机器认画法：没猜中时能教，下一局带上；太像别的词不收；能翻看和忘掉', async () => {
+    const m = M.create({ mode: 'solo', seed: 7, head: 0, first: 0 }), g = M.open(m, 0), w = g.view(0).target, name = W.GROUPS[0].words[w].name, odd = [['tri', 1, 1, 2, 180], ['circle', 5, 1, 1.5, 0], ['arc', 1, 5, 2, 90], ['rect', 4.5, 4.5, 2.5, 45]], put = (game, list, t) => { game.act(0, { type: 'start' }); game.advanceTo(0); for (const [shape, x, y, size, rot] of list) game.act(0, { type: 'add', shape, x, y, size, rot }, t); game.advanceTo(game.view(0).limit); };
+    put(g, odd, 42000); m.rounds = [g.save()]; await open('?', false); await js(`localStorage.setItem('${M.KEY}',${JSON.stringify(JSON.stringify(m))})`); await open('?f=1', true); assert.equal(await js(`document.querySelector('#book').hidden`), true); await tap('#resume-match'); await layout('可以教', true); await sleep(520); await tap('#teach'); assert.match(await js(`document.querySelector('#taught').textContent`), new RegExp('记住了[^]*' + name)); await layout('教过', true); await js(`document.querySelector('#taught').scrollIntoView({block:'center'})`); await shot('320-94教过');
+    const kept = JSON.parse(await js(`localStorage.getItem('quhua.book')`)); assert.deepEqual(kept.map(b => [b.g, b.w]), [['yard', name]]); await open('?f=2&seed=7&group=0', true); assert.match(await js(`document.querySelector('#book').textContent`), /（1）/); await layout('有画法本的首页', true); await tap('#book'); await layout('画法本', true); await shot('320-95画法本'); await tap('[data-close]'); await tap('#go'); await tap('#go');
+    assert.deepEqual(JSON.parse(await js(`localStorage.getItem('${M.KEY}')`)).taught, [[0, w, kept[0].p]]); await draw(); await js(`document.querySelector('#quit').click()`); await tap('#leave');
+    const again = M.create({ mode: 'solo', seed: 7, head: 0, first: 0, book: kept }), h = M.open(again, 0); put(h, odd, 5000); assert.equal(h.view(0).score.seats[0].items.find(i => i.kind === 'left').caught, 2); again.rounds = [h.save()]; await js(`localStorage.setItem('${M.KEY}',${JSON.stringify(JSON.stringify(again))})`); await open('?f=3', true); await tap('#resume-match'); assert.equal(await js(`!!document.querySelector('#teach')`), false); await sleep(520); await tap('[data-why="0"]'); assert.match(await js(`document.querySelector('#why').innerText`), /你教的/); await layout('依据里有教过的', true); await js(`document.querySelector('.looks').scrollIntoView({block:'end'})`); await shot('320-96你教的');
+    await open('?f=4', true); await tap('#book'); await tap('[data-forget]'); assert.match(await js(`document.querySelector('#bookbox').innerText`), /都忘掉了/); await tap('[data-close]'); assert.equal(await js(`document.querySelector('#book').hidden`), true);
+    const bad = M.create({ mode: 'solo', seed: 7, head: 0, first: 0 }), b = M.open(bad, 0), other = (w + 1) % 6; put(b, W.GROUPS[0].words[other].protos[0], 1000); bad.rounds = [b.save()]; await js(`localStorage.setItem('${M.KEY}',${JSON.stringify(JSON.stringify(bad))})`); await open('?f=5', true); await tap('#resume-match'); await sleep(520); await tap('#teach'); assert.match(await js(`document.querySelector('#taught').textContent`), new RegExp('机器认识的' + W.GROUPS[0].words[other].name + '有.*反而会认错')); assert.equal(await js(`localStorage.getItem('quhua.book')||'[]'`), '[]');
+  });
+  await step('单人限定图元：看题页写明三种，别的点不动，最好成绩另记，刷新后选项还在', async () => {
+    await open('?seed=7'); await tap('[name=trio][value="1"]'); await layout('单人限定首页', true); await tap('#go'); const m = M.create({ mode: 'solo', seed: 7, head: 0, kit: true }), { kit } = M.soloKit(m, 0), not = ['circle', 'line', 'tri', 'rect', 'arc'].filter(s => !kit.includes(s)); assert.match(await text(), /只给.+三种图元/); await layout('单人限定看题', true); await shot('320-97限定看题'); await draw();
+    assert.deepEqual(await js(`[...document.querySelectorAll('.shapes [data-tool][aria-disabled=true]')].map(b=>b.dataset.tool)`), not); await tap(`[data-tool=${not[0]}]`); await tapCell(2.5, 2.5); assert.equal(await count(), 0); await tap(`[data-tool=${kit[0]}]`); await tapCell(2.5, 2.5); assert.equal(await count(), 1); await layout('单人限定作画'); await shot('320-98限定作画'); await toResult(); await tap('[data-why="0"]'); assert.match(await js(`document.querySelector('#why').innerText`), /只用.+，机器认识的/);
+    for (let k = 0; k < 5; k++) { const g = M.open(m, k); g.act(0, { type: 'start' }); g.advanceTo(G.LIMIT); m.rounds[k] = g.save(); } await open('?h=1', false); await js(`localStorage.setItem('${M.KEY}',${JSON.stringify(JSON.stringify(m))})`); await open('?h=2', true); assert.equal(await js(`document.querySelector('[name=trio]:checked').value`), '1'); await tap('#resume-match'); assert.match(await text(), /挑战难度，每轮只给三种图元/); assert.deepEqual(Object.keys(JSON.parse(await js(`localStorage.getItem('quhua.best')`))), ['0x1k']); await sleep(520); await tap('#again-new'); assert.match(await text(), /只给.+三种图元/);
+  });
   await step('横屏：停表并请人竖过来，竖回来点继续才走；键盘 Shift 加方向键细移', async () => {
     const size = (w, h) => cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true });
     await size(390, 844); await open('?seed=7&group=0'); await tap('#go'); await draw(); await tap('[data-tool=rect]'); await tapCell(2.5, 2.5); const a = await d0();
@@ -476,10 +519,11 @@ try {
     const k = requests.length; await sleep(550); await tap('#next'); await draw(); await tap('[data-tool=tri]'); await tapCell(2.5, 2.5); await toResult(); assert.match(await text(), /甲画的是/); assert.equal(requests.length, k);
   });
   await step('控制台无错误，只请求本站资源', async () => { assert.deepEqual(errors, []); assert.deepEqual(requests.filter(u => !u.startsWith(BASE) && !u.startsWith('data:') && u !== 'about:blank'), []); });
+  if (process.send) process.send({ passed: passed - 1 });
   // 原型一览，供人工看图
   await cdp('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1560, height: 2900, deviceScaleFactor: 1.5, mobile: false });
   await js(`document.body.innerHTML='<div style="display:grid;grid-template-columns:repeat(12,120px);gap:8px;padding:8px">'+QH.words.GROUPS.flatMap(g=>g.words.flatMap(w=>w.protos.map(ps=>'<div><svg style="background:#fff" viewBox="0 0 6 6">'+ps.map(([shape,x,y,size,rot])=>'<path class="ink fill" style="fill-opacity:0" d="'+QH.shapes.pathOf(QH.shapes.clamp({shape,x,y,size,rot}))+'"/>').join('')+'</svg>'+w.name+'</div>'))).join('')+'</div>'`);
   await shot('原型一览');
-  console.log(`\n${passed} 项通过，截图在 ${SHOTS}`);
+  if (!CLAIMS) console.log(`\n${passed} 项通过，截图在 ${SHOTS}`);
 } finally { ws.close(); chrome.kill(); server.close(); await sleep(300); await rm(prof, { recursive: true, force: true, maxRetries: 5 }).catch(() => {}); }

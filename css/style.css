@@ -74,6 +74,11 @@ svg{display:block}
 .marks button[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:-3px}
 .gift.dare{display:grid;gap:8px;font-weight:400}
 
+/* 每日一题、教过的画法 */
+.gift.daily{display:grid;gap:8px;font-weight:400}.daily h2{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.daily small{font-size:15px;font-weight:400;color:var(--soft)}
+.look,.lesson{margin:0;display:grid;gap:4px;justify-items:center;text-align:center;font-size:14px}.look{align-content:start}
+.lesson{background:var(--paper);border-radius:10px;padding:6px;font-size:17px;font-weight:700}.lesson button{width:100%;font-weight:400}
+
 /* 横屏能滚动着用，只提醒一句；作画台另有停表 */
 @media (orientation:landscape) and (max-height:449px) and (pointer:coarse){.page::before{content:"把手机竖过来更好看";font-size:14px;font-weight:700;text-align:center}}
 

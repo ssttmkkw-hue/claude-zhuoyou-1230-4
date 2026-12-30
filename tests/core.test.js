@@ -64,7 +64,7 @@ test('揭晓前视图不含他人词号与暗猜，揭晓后才公开', () => {
   const g = started(); const o = g.view(1).target;
   g.act(1, { type: 'guess', to: 2, word: [0, 1, 2, 3, 4, 5].find(i => i !== o) });
   const v = g.view(0);
-  assert.deepEqual(Object.keys(v).sort(), ['answers', 'boards', 'bonus', 'canUndo', 'cap', 'countdown', 'groupName', 'guesses', 'head', 'kit', 'lag', 'limit', 'locked', 'now', 'order', 'phase', 'reasons', 'round', 'score', 'seat', 'seq', 'styles', 'target', 'timeUp', 'words']);
+  assert.deepEqual(Object.keys(v).sort(), ['answers', 'boards', 'bonus', 'canUndo', 'cap', 'countdown', 'groupName', 'guesses', 'head', 'kit', 'lag', 'limit', 'locked', 'now', 'order', 'phase', 'reasons', 'round', 'score', 'seat', 'seq', 'styles', 'target', 'taught', 'timeUp', 'words']);
   assert.equal(v.answers, null); assert.equal(v.score, null); assert.equal(v.reasons, null); assert.deepEqual(v.guesses, {});
   for (const b of v.boards) assert.deepEqual(Object.keys(b).sort(), ['guessed', 'locked', 'pieces']); assert.deepEqual(v.boards.map(b => b.guessed), [[], [2], []], '猜过谁公开，猜了什么不公开');
   g.advanceTo(G.LIMIT); assert.equal(new Set(g.view(0).answers).size, 3);
@@ -505,14 +505,14 @@ test('脑洞词：能凑成双人和聚会整局，词不重复、都合规，�
 });
 
 /* ---- 第 13 轮：限定图元、两人接力、最妙的一幅 ---- */
-test('限定图元：每轮两种，九轮内不重复，双方一样，别的放不下；能存档、能发挑战，单人和极简不能叠加', () => {
+test('限定图元：每轮两种，九轮内不重复，双方一样，别的放不下；能存档、能发挑战，不能和极简叠加', () => {
   assert.equal(M.PAIRS.length, 9); assert.ok(!M.PAIRS.some(p => p.join() === 'circle,arc'));
   const m = M.create({ mode: 'duo', seed: 21, kit: true }); assert.equal(new Set([...Array(9).keys()].map(k => M.kitOf(m, k).join())).size, 9);
   const g = M.open(m, 0), kit = g.view(0).kit, not = S.SHAPE_IDS.find(s => !kit.includes(s)); assert.deepEqual(kit, M.kitOf(m, 0));
   for (let i = 0; i < 2; i++) { const r = g.recorder(g.turn().seat); assert.deepEqual(r.view(0).kit, kit); r.act(0, { type: 'start' }); assert.match(r.act(0, { type: 'add', shape: not, x: 3, y: 3 }, 100).reason, /这一幅只给/); assert.ok(r.act(0, { type: 'add', shape: kit[i], x: 3, y: 3 }, 100).ok); r.act(0, { type: 'finish' }, 900); }
   m.rounds = [g.save()]; assert.ok(M.valid(wire(m))); const forged = wire(m); forged.rounds[0].draws[0].acts.find(a => a[1].type === 'add')[1].shape = not; assert.equal(M.valid(forged), false, '存档里混进别的图元就作废');
   const d = M.unpackDare(M.packDare(m, [0, 1, 2, 1, 0])), n = M.accept(d); assert.equal(d.error, ''); assert.equal(n.kit, true); assert.equal(n.cap, undefined); assert.deepEqual(M.open(n, 3).view(0).kit, M.kitOf(m, 3)); assert.equal(M.redo(m).kit, true);
-  assert.equal(M.valid({ ...m, cap: 3 }), false); assert.equal(M.valid({ ...m, kit: 1 }), false); const s = M.create({ mode: 'solo', seed: 1 }); s.rounds = [M.open(s, 0).save()]; assert.ok(M.valid(s)); assert.equal(M.valid({ ...s, kit: true }), false);
+  assert.equal(M.valid({ ...m, cap: 3 }), false); assert.equal(M.valid({ ...m, kit: 1 }), false); const s = M.create({ mode: 'solo', seed: 1 }); s.rounds = [M.open(s, 0).save()]; assert.ok(M.valid(s)); assert.equal(M.valid({ ...s, kit: true, cap: 3 }), false);
   for (const o of [{ kit: true }, { cap: 3 }]) { const p = partyMatch(3, o), h = partyAt(p); assert.equal(h.view().cap, o.cap || 8); assert.equal(!!h.view().kit, !!o.kit); p.rounds = [h.save()]; assert.ok(M.valid(wire(p))); }
 });
 test('两人接力：轮流各放一件，改动不换人，撤销和拿掉最后一件就轮回来；两人都不能猜、都得分，存档重放相同', () => {
@@ -529,4 +529,67 @@ test('两人接力：轮流各放一件，改动不换人，撤销和拿掉最�
 test('最妙的一幅：只认双人和聚会里真有的席位和轮次，重玩时清掉', () => {
   const m = partyMatch(3); m.rounds = [partyAt(m).save()]; assert.ok(M.valid({ ...m, star: { k: 2, seat: 2 } })); for (const star of [{ k: 3, seat: 0 }, { k: 0, seat: 3 }, { k: -1, seat: 0 }, {}, null, 1]) assert.equal(M.valid({ ...m, star }), false, JSON.stringify(star));
   const s = M.create({ mode: 'solo', seed: 1 }); s.rounds = [M.open(s, 0).save()]; assert.equal(M.valid({ ...s, star: { k: 0, seat: 0 } }), false); assert.equal(M.redo({ ...m, star: { k: 0, seat: 0 } }).star, undefined);
+});
+
+/* ---- 第 14 轮：每日一题、教机器认画法、单人限定图元 ---- */
+const T = require('../js/teach.js'), C14 = require('./drawings.js');
+test('每日一题：只由日期定，十二天轮完全部词组且相邻不重复，只有一轮；坏日期不认', () => {
+  const keys = [], d = new Date(2026, 11, 20); for (let i = 0; i < 60; i++) { keys.push(M.dayKey(d)); d.setDate(d.getDate() + 1); }
+  assert.equal(keys[0], '20261220'); assert.equal(keys[12], '20270101'); assert.equal(M.dayName('20270101'), '1月1日');
+  const all = keys.map(M.daily); assert.deepEqual(M.daily(keys[3]), all[3]); all.forEach((m, i) => { assert.equal(M.total(m), 1); if (i) { assert.notEqual(m.groups[0], all[i - 1].groups[0]); assert.notEqual(m.seed, all[i - 1].seed); } });
+  const from = keys.findIndex(k => M.dayNo(k) % 12 === 0); assert.equal(new Set(all.slice(from, from + 12).map(m => m.groups[0])).size, 12);
+  for (const k of ['20260230', '20261301', '2026123', 'x', '', '20260000']) assert.equal(M.daily(k), null, k);
+  const m = wire(all[0]), g = M.open(m, 0); g.act(0, { type: 'start' }); g.advanceTo(G.LIMIT); m.rounds = [g.save()]; assert.ok(M.valid(m)); assert.equal(M.standings(m).done, true);
+  for (const bad of [{ seed: 1 }, { head: 0 }, { pace: 2 }, { daily: keys[1] }, { daily: 'x' }, { groups: [(m.groups[0] + 1) % 12] }, { kit: true }, { mode: 'duo' }]) assert.equal(M.valid({ ...m, ...bad }), false, JSON.stringify(bad));
+  assert.ok(M.valid(M.redo(m)) === false, '还没开画不算存档'); assert.equal(M.redo(m).daily, keys[0]);
+});
+test('每日一题的连续天数：今天没玩从昨天数，断了就重来，跨月跨年照样连', () => {
+  const days = { 20261229: 1, 20261230: -2, 20261231: 0, 20270101: 3 }; assert.equal(M.streak(days, '20270101'), 4); assert.equal(M.streak(days, '20270102'), 4); assert.equal(M.streak(days, '20270103'), 0); assert.equal(M.streak({}, '20270101'), 0); assert.equal(M.streak({ 20261228: 1, 20261230: 1 }, '20261230'), 1);
+});
+test('每日一题的链接：带日期、得分和画，应战是同一道题；改坏了或题库不同都报错', () => {
+  const m = M.daily('20261230'), pic = [{ id: 1, shape: 'circle', x: 3, y: 3, size: 3, rot: 0 }], link = M.packDare(m, [-2], [pic]), d = M.unpackDare(link); assert.equal(d.error, ''); assert.deepEqual([d.daily, d.scores, d.groups, d.seed], ['20261230', [-2], m.groups, m.seed]);
+  const n = M.accept(d), g = M.open(n, 0); assert.deepEqual(g.view(0).words, M.open(m, 0).view(0).words); assert.equal(g.view(0).target, M.open(m, 0).view(0).target); n.rounds = [g.save()]; assert.ok(M.valid(wire(n))); assert.deepEqual(M.theirs(n, 0).map(p => p.length), [1]);
+  for (const bad of ['#t=', '#t=2.20261230', link.replace('.-2.', '.9.'), link.replace('20261230', '20260230'), link + 'x', link + '.1']) assert.match(M.unpackDare(bad).error, /不完整/, bad);
+  assert.match(M.unpackDare(link.replace('#t=2', '#t=1')).error, /版本/); assert.match(M.unpackDare(link.replace(`.${m.groups[0]}.`, `.${(m.groups[0] + 1) % 12}.`)).error, /版本/);
+});
+test('单人限定图元：三种图元，三席的词都有现成画法，机器只用这三种，照样认得出；能存档、能发挑战', () => {
+  for (let seed = 0; seed < 60; seed++) {
+    const m = M.create({ mode: 'solo', seed, kit: true });
+    for (let k = 0; k < 5; k++) {
+      const g = M.open(m, k), v = g.view(0), words = W.GROUPS[m.groups[k]].words, fit = p => p.every(q => v.kit.includes(q[0])); assert.equal(v.kit.length, 3); assert.equal(v.taught, null);
+      const t = [0, 1, 2].map(s => g.view(s).target); assert.equal(new Set(t).size, 3); t.forEach(w => assert.ok(words[w].protos.some(fit), words[w].name));
+      g.act(0, { type: 'start' }); g.advanceTo(0); const not = S.SHAPE_IDS.find(s => !v.kit.includes(s)); assert.match(g.act(0, { type: 'add', shape: not, x: 3, y: 3 }).reason, /只给.+、.+和.+/);
+      for (const p of A.toPieces(words[t[0]].protos.find(fit))) assert.ok(g.act(0, { type: 'add', ...p }).ok);
+      g.advanceTo(G.LIMIT); const end = g.view(0); [1, 2].forEach(s => { assert.ok(end.boards[s].pieces.length >= 3); assert.ok(end.boards[s].pieces.every(p => v.kit.includes(p.shape))); });
+      assert.equal(end.score.seats[0].items.find(i => i.kind === 'left').caught, 2, '照现成画法画，两台机器都认得');
+    }
+  }
+  const m = M.create({ mode: 'solo', seed: 9, head: 12, kit: true }); m.rounds = [M.open(m, 0).save()]; assert.ok(M.valid(wire(m)));
+  const d = M.unpackDare(M.packDare(m, [1, 2, 3, 4, 5])); assert.deepEqual([d.error, d.kit, d.head], ['', true, 12]); assert.deepEqual(M.optsOf(M.accept(d), 2), M.optsOf(m, 2)); assert.equal(M.unpackDare(M.packDare(M.create({ mode: 'solo', seed: 9, head: 12 }), [1, 2, 3, 4, 5])).kit, undefined);
+});
+/* 一轮单人局：给定词和画，走到揭晓。 */
+function drew(group, word, pieces, taught, seed = 4) { const g = G.createGame({ seed, group, targets: [word, (word + 1) % 6, (word + 2) % 6], taught }); g.act(0, { type: 'start' }); g.advanceTo(0); for (const p of pieces) assert.ok(g.act(0, { type: 'add', ...p }).ok); g.advanceTo(G.LIMIT); return g.view(0); }
+const spots = W.GROUPS.flatMap((g, gi) => g.words.map((w, wi) => ({ gi, wi, g, w })));
+test('教机器认画法：教过之后甲和乙都有把握认出，挪一点也行；不影响别的词', () => {
+  let taught = 0, refused = 0;
+  for (const { gi, wi, g, w } of spots) for (const ps of C14.CASES[w.name] || []) {
+    const pieces = ps.map(p => S.clamp({ ...p, size: Math.min(S.MAX_SIZE, Math.round(p.size * 2) / 2) })), v = drew(gi, wi, pieces), c = T.check([], v); if (!c.ok) { refused++; assert.ok(['few', 'known', 'alike'].includes(c.why)); continue; }
+    taught++; const book = T.add([], v), m = M.create({ mode: 'solo', seed: 1, first: gi, book }), list = M.optsOf(m, 0).taught; assert.equal(list[wi].length, 1);
+    for (const alter of [p => p, p => ({ ...p, x: p.x + .25, y: p.y - .25 })]) { const [a, b] = A.rank(g.name, pieces.map(p => S.clamp(alter(p))), list); assert.equal(a.word, wi, w.name); assert.ok(a.score >= .75 && a.score - b.score >= .2 - 1e-9, `${w.name} ${a.score} ${b.score}`); }
+    assert.equal(drew(gi, wi, pieces, list).score.seats[0].items.find(i => i.kind === 'left').caught, 2);
+    g.words.forEach((x, i) => { if (i !== wi) for (const p of x.protos) { const [a, b] = A.rank(g.name, A.toPieces(p), list); assert.ok(a.word === i && a.score - b.score >= .2 - 1e-9, `教了${w.name}后，${x.name}仍认得出`); } });
+    assert.equal(T.check(book, v).why, 'known');
+  }
+  assert.ok(taught >= 90, `教成 ${taught}，不必或不能教 ${refused}`);
+});
+test('教画法的把关：太少、太像别的词都不收；画法本理掉坏记录，每词留最近两幅', () => {
+  const house = A.toPieces(W.GROUPS[0].words[0].protos[0]), tree = A.toPieces(W.GROUPS[0].words[1].protos[0]);
+  assert.equal(T.check([], drew(0, 0, house.slice(0, 1))).why, 'few'); assert.equal(T.check([], drew(0, 0, house)).why, 'known'); const c = T.check([], drew(0, 0, tree)); assert.deepEqual([c.ok, c.why, c.other], [false, 'alike', 1]);
+  const good = { g: 'yard', w: '房子', p: M.packPics([house]) }, tag = i => ({ ...good, p: M.packPics([house.slice(0, 3).map(p => ({ ...p, size: 1 + i / 2 }))]) });
+  assert.deepEqual(T.tidy([null, {}, { ...good, w: '飞船' }, { ...good, g: 'x' }, { ...good, p: '000' }, { ...good, p: 5 }, good]), [good]); assert.deepEqual(T.tidy([tag(0), tag(1), tag(2)]), [tag(1), tag(2)]); assert.deepEqual(T.tidy('坏'), []);
+});
+test('教过的画法随局存档：重放相同，之后再教不影响；双人、每日一题、应战都不用；重玩换上最新的', () => {
+  const p = M.packPics([A.toPieces(W.GROUPS[0].words[0].protos[0])]), book = [{ g: 'yard', w: '房子', p }], m = M.create({ mode: 'solo', seed: 3, first: 0, book }); assert.deepEqual(m.taught, [[0, 0, p]]); const g = M.open(m, 0); assert.equal(g.view(1).taught[0].length, 1); m.rounds = [g.save()]; assert.ok(M.valid(wire(m)));
+  for (const taught of [[], [[0, 6, p]], [[0, 0, 'x']], [[0, 0, p], [0, 0, p], [0, 0, p]], [[W.GROUPS.findIndex((_, i) => !m.groups.includes(i)), 0, p]], 1]) assert.equal(M.valid({ ...m, taught }), false, JSON.stringify(taught)); assert.equal(M.valid({ ...m, rival: [0, 0, 0, 0, 0] }), false);
+  assert.equal(M.create({ mode: 'duo', seed: 3, first: 0, book }).taught, undefined); assert.equal(M.create({ mode: 'solo', seed: 3, first: 0 }).taught, undefined); assert.equal(M.redo(m).taught, undefined); assert.deepEqual(M.redo({ ...m, taught: undefined }, book).taught, [[0, 0, p]]); assert.equal(M.redo(M.daily('20261230'), book).taught, undefined);
 });
