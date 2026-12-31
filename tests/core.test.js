@@ -1268,3 +1268,25 @@ test('桌上册：扫到别人的画就记进那一页，再记一次也不丢�
   assert.equal(K32.arts([full]).length, 9); assert.ok(K32.arts([full]).some(x => x.who === '老王')); const asks = [1, 2, 3, 4, 5].flatMap(s => K32.deskQuiz([full], s)); assert.ok(asks.some(q => /阿花|老王/.test(q.ask))); for (const q of asks) { assert.equal(new Set(q.options).size, 4); assert.ok(q.tell.includes(q.options[q.answer])); }
   const { data, news } = P32.merge({ desks: [half] }, P32.read(P32.pack({ desks: [full] }, '20270103')).data); assert.deepEqual(K32.wall(data.desks[0]), [a, b, c]); assert.deepEqual(P32.tell(news), ['桌上册有 1 桌补上了别人的画']); assert.deepEqual(P32.tell(P32.merge(data, data).news), []);
 });
+
+/* ---- 第 34 轮：认二维码、最妙的一幅 ---- */
+const X34 = require('../js/scan.js');
+/* 把码画成一张照片：转个角度、近大远小、糊一点、有噪点、一边亮一边暗，背景有杂色。 */
+function snap34(m, rnd, { rot = 0, yaw = 0, pitch = 0, fill = .75, noise = 0, grad = 0, blur = 0 } = {}) {
+  const W = 480, n = m.length, s = fill * W / 2, c = Math.cos(rot), d = Math.sin(rot), out = new Uint8ClampedArray(W * W * 4); let g = new Float32Array(W * W);
+  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) { let v = 0; for (const o of [.25, .75]) { const X = (x + o - W / 2) / s, Y = (y + o - W / 2) / s, z = 1 + yaw * X + pitch * Y, u = Math.floor(((X * c + Y * d) / z + 1) * n / 2), w = Math.floor(((Y * c - X * d) / z + 1) * n / 2); v += u >= -4 && w >= -4 && u < n + 4 && w < n + 4 ? m[w] && m[w][u] ? 45 : 215 : (x >> 5) + (y >> 5) & 1 ? 120 : 70; } g[y * W + x] = v / 2 * (1 - grad * x / W); }
+  while (blur--) for (const st of [1, W]) { const h = g.slice(); for (let i = W; i < g.length - W; i++) g[i] = (h[i - st] + 2 * h[i] + h[i + st]) / 4; }
+  g.forEach((v, i) => { out.fill(v + (rnd() + rnd() - 1) * noise, i * 4, i * 4 + 3); out[i * 4 + 3] = 255; }); return X34.read(out, W, W);
+}
+test('认二维码：自己画的每一型都读得回；转着、斜着、糊的、有噪点的也行；污了一角能补；不是码的不乱认', () => {
+  const rnd = G.rng(34), text = n => Array.from({ length: n }, () => 'ABCxyz019-_.#/'[Math.floor(rnd() * 14)]).join(''), sizes = [17, 32, 53, 78, 106, 134, 154, 192, 230, 271];
+  for (const n of sizes) { const t = text(n), m = Q31.make(t); assert.equal(snap34(m, rnd), t, n + ' 字节'); for (const k of [1, 2, 3]) assert.equal(snap34(m, rnd, { rot: k * Math.PI / 2 }), t, n + ' 转 ' + k); }
+  let ok = 0, all = 0; for (const n of sizes) for (let i = 0; i < 8; i++) { const t = text(n), r = snap34(Q31.make(t), rnd, { rot: rnd() - .5, yaw: (rnd() - .5) * .16, pitch: (rnd() - .5) * .16, fill: .6 + rnd() * .1, noise: 24, grad: .35, blur: 1 }); all++; ok += r === t; assert.ok(r === null || r === t, '宁可认不出，也不认错'); } assert.ok(ok / all > .9, `${ok}/${all}`);
+  const t = '小明画的 ' + text(60), m = Q31.make(t), dirty = m.map(r => r.slice()); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) dirty[14 + i][18 + j] ^= 1; assert.equal(snap34(dirty, rnd), t); for (let i = 9; i < 28; i++) for (let j = 9; j < 28; j++) dirty[i][j] ^= rnd() > .5; assert.equal(snap34(dirty, rnd), null);
+  for (let i = 0; i < 6; i++) assert.equal(snap34(Array.from({ length: 29 }, () => Array.from({ length: 29 }, () => rnd() > .5 ? 1 : 0)), rnd), null); assert.equal(X34.read(new Uint8ClampedArray(20 * 20 * 4), 20, 20), null);
+});
+test('最妙的一幅：只能选手上有、落过笔的；再记一次、搬家都留着；坏的丢开', () => {
+  const all = party33(1232, 3, 5), [, b, c] = all.map(L33.mine), r = K32.ofDesk(all[0], '20270101'), full = K32.join(K32.join(r, b), c), k = c.p.split('_').findIndex(p => p !== '0'), s = K32.star(full, k, 2); assert.deepEqual(s.b, [k, 2]); assert.equal(K32.starOf(s).word, L33.open(1232, [c]).rounds[k].pics[0].word); assert.equal(K32.starOf(full), null);
+  assert.equal(K32.star(r, k, 2), r, '没扫到的不能选'); assert.equal(K32.star(full, 9, 0), full); assert.deepEqual(K32.desks.tidy(JSON.parse(JSON.stringify([s]))), [s]); assert.deepEqual(K32.desks.put([s], r)[0].b, [k, 2]); for (const bad of [[k], [k, 7], 'x', [9, 0], null]) assert.deepEqual(K32.desks.tidy([{ ...full, b: bad }]), [], JSON.stringify(bad));
+  const { data, news } = P32.merge({ desks: [full] }, P32.read(P32.pack({ desks: [s] }, '20270103')).data); assert.deepEqual(data.desks[0].b, [k, 2]); assert.deepEqual(P32.tell(news), []); assert.deepEqual(P32.merge({ desks: [r] }, { desks: [s] }).data.desks[0].b, [k, 2]);
+});

@@ -414,6 +414,8 @@ dialog::backdrop{background:#17263aa6}
 @media (min-width:900px) and (min-height:600px){.guess[data-stroke]>.big{grid-area:3/1/7/2;width:min(100%,calc(100dvh - 130px))}.guess[data-stroke]>:is(#tip,.picks,button){grid-column:2;align-self:start}}
 
 /* 人手一台 */
+.finder{width:min(100%,max(200px,100dvh - 230px),420px);aspect-ratio:1;justify-self:center;background:#17263a;border-radius:10px;overflow:hidden}.finder[hidden]{display:none}.finder video{width:100%;height:100%;object-fit:cover;display:block}
+#scantip{font-size:17px;min-height:2.9em}#scantip.yes{color:var(--s2);font-weight:700}#scantip.bad{color:#a01818}
 #codebox .qr{width:min(100%,calc(100dvh - 300px));min-width:240px;max-width:400px;justify-self:center;margin:auto;display:block}
 .prize.both{grid-template-columns:104px 104px}.prize.both>div{grid-column:1/-1;padding:0 6px 4px}
 .code{font-variant-numeric:tabular-nums;letter-spacing:.06em}h2>.code{font-size:44px;line-height:1.1}

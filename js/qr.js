@@ -22,29 +22,37 @@
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { dark += m[r][c]; if (r && c && m[r][c] === m[r - 1][c] && m[r][c] === m[r][c - 1] && m[r][c] === m[r - 1][c - 1]) sum += 3; }
     return sum + Math.floor(Math.abs(dark / n / n * 100 - 50) / 5) * 10;
   }
+  /* 第 v+1 型里固定不变的格子：定位角、校正图形、标尺、型号。写格式的格子先占着位子，fixed 里记为 2。scan.js 认码时也用。 */
+  function frame(v) {
+    const n = 21 + v * 4, m = Array.from({ length: n }, () => Array(n).fill(0)), fixed = m.map(r => r.map(() => 0));
+    const set = (r, c, x) => { if (r >= 0 && c >= 0 && r < n && c < n) { m[r][c] = x ? 1 : 0; fixed[r][c] = 1; } };
+    for (let i = 0; i < n; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+    for (const [r, c] of [[3, 3], [3, n - 4], [n - 4, 3]]) for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) { const d = Math.max(Math.abs(i), Math.abs(j)); set(r + i, c + j, d !== 2 && d !== 4); }
+    const far = n - 7, half = (far + 6) / 2, spots = !v ? [] : v < 6 ? [[far, far]] : [[far, far], [half, half], [half, far], [far, half], [6, half], [half, 6]]; // 校正图形；7 型起中间多一排
+    for (const [r, c] of spots) for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) set(r + i, c + j, Math.max(Math.abs(i), Math.abs(j)) !== 1);
+    if (v >= 6) { let x = v + 1 << 12; for (let i = 17; i >= 12; i--) if (x >> i & 1) x ^= 0x1f25 << i - 12; const f = v + 1 << 12 | x; for (let i = 0; i < 18; i++) { const a = Math.floor(i / 3), b = n - 11 + i % 3; set(a, b, f >> i & 1); set(b, a, f >> i & 1); } } // 7 型起要写明是几型
+    formatAt(n).forEach(l => l.forEach(([r, c]) => { fixed[r][c] = 2; })); set(n - 8, 8, 1);
+    return { n, m, fixed };
+  }
+  /* 格式写两遍，各 15 格，从低位起。 */
+  const formatAt = n => [Array.from({ length: 15 }, (_, i) => i < 6 ? [i, 8] : i < 8 ? [i + 1, 8] : i === 8 ? [8, 7] : [8, 14 - i]), Array.from({ length: 15 }, (_, i) => i < 8 ? [8, n - 1 - i] : [n - 15 + i, 8])];
+  function formatOf(mask) { const d = 8 | mask; let x = d << 10; for (let i = 14; i >= 10; i--) if (x >> i & 1) x ^= 0x537 << i - 10; return (d << 10 | x) ^ 0x5412; }
+  /* 放数据的格子，按先后。 */
+  function order(n, fixed) { const out = []; for (let right = n - 1; right > 0; right -= 2) { if (right === 6) right = 5; for (let k = 0; k < n; k++) for (const c of [right, right - 1]) { const r = (right + 1 & 2) === 0 ? n - 1 - k : k; if (!fixed[r][c]) out.push([r, c]); } } return out; }
   function make(text) {
     const bytes = [...new TextEncoder().encode(text)], v = DATA.findIndex((n, i) => bytes.length + (i < 9 ? 2 : 3) <= n); if (v < 0) return null;
     const bits = [], push = (x, n) => { for (let i = n - 1; i >= 0; i--) bits.push(x >> i & 1); }; push(4, 4); push(bytes.length, v < 9 ? 8 : 16); bytes.forEach(b => push(b, 8)); push(0, Math.min(4, DATA[v] * 8 - bits.length)); while (bits.length % 8) bits.push(0);
     const data = []; for (let i = 0; i < bits.length; i += 8) data.push(parseInt(bits.slice(i, i + 8).join(''), 2)); for (let i = 0; data.length < DATA[v]; i++) data.push(i % 2 ? 17 : 236);
     const size = Math.floor(DATA[v] / BLOCKS[v]), long = DATA[v] % BLOCKS[v], from = i => i * size + Math.max(0, i - BLOCKS[v] + long); // 分不匀时，多出来的一个字节给后面几块
     const parts = Array.from({ length: BLOCKS[v] }, (_, i) => data.slice(from(i), from(i + 1))), codes = parts.map(p => check(p, ECC[v])), weave = l => l[l.length - 1].flatMap((_, i) => l.filter(p => i < p.length).map(p => p[i]));
-    const all = [...weave(parts), ...weave(codes)], n = 21 + v * 4, m = Array.from({ length: n }, () => Array(n).fill(0)), fixed = m.map(r => r.map(() => false));
-    const set = (r, c, x) => { if (r >= 0 && c >= 0 && r < n && c < n) { m[r][c] = x ? 1 : 0; fixed[r][c] = true; } };
-    for (let i = 0; i < n; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
-    for (const [r, c] of [[3, 3], [3, n - 4], [n - 4, 3]]) for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) { const d = Math.max(Math.abs(i), Math.abs(j)); set(r + i, c + j, d !== 2 && d !== 4); }
-    const far = n - 7, half = (far + 6) / 2, spots = !v ? [] : v < 6 ? [[far, far]] : [[far, far], [half, half], [half, far], [far, half], [6, half], [half, 6]]; // 校正图形；7 型起中间多一排
-    for (const [r, c] of spots) for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) set(r + i, c + j, Math.max(Math.abs(i), Math.abs(j)) !== 1);
-    if (v >= 6) { let x = v + 1 << 12; for (let i = 17; i >= 12; i--) if (x >> i & 1) x ^= 0x1f25 << i - 12; const f = v + 1 << 12 | x; for (let i = 0; i < 18; i++) { const a = Math.floor(i / 3), b = n - 11 + i % 3; set(a, b, f >> i & 1); set(b, a, f >> i & 1); } } // 7 型起要写明是几型
-    const format = mask => { const d = 8 | mask; let x = d << 10; for (let i = 14; i >= 10; i--) if (x >> i & 1) x ^= 0x537 << i - 10; const f = (d << 10 | x) ^ 0x5412, b = i => f >> i & 1;
-      for (let i = 0; i < 6; i++) { set(i, 8, b(i)); set(8, 5 - i, b(9 + i)); } set(7, 8, b(6)); set(8, 8, b(7)); set(8, 7, b(8));
-      for (let i = 0; i < 8; i++) set(8, n - 1 - i, b(i)); for (let i = 8; i < 15; i++) set(n - 15 + i, 8, b(i)); set(n - 8, 8, 1); };
-    format(0); let at = 0;
-    for (let right = n - 1; right > 0; right -= 2) { if (right === 6) right = 5; for (let k = 0; k < n; k++) for (const c of [right, right - 1]) { const r = (right + 1 & 2) === 0 ? n - 1 - k : k; if (!fixed[r][c]) { m[r][c] = at < all.length * 8 ? all[at >> 3] >> 7 - (at & 7) & 1 : 0; at++; } } }
+    const all = [...weave(parts), ...weave(codes)], { n, m, fixed } = frame(v), slots = formatAt(n);
+    const format = mask => { const f = formatOf(mask); slots.forEach(l => l.forEach(([r, c], i) => { m[r][c] = f >> i & 1; })); };
+    format(0); order(n, fixed).forEach(([r, c], at) => { m[r][c] = at < all.length * 8 ? all[at >> 3] >> 7 - (at & 7) & 1 : 0; });
     let best = null; const flip = f => m.forEach((row, r) => row.forEach((_, c) => { if (!fixed[r][c] && !f(r, c)) row[c] ^= 1; }));
     MASKS.forEach((f, i) => { format(i); flip(f); const s = cost(m); if (!best || s < best.s) best = { s, m: m.map(r => r.slice()) }; flip(f); });
     return best.m;
   }
-  const api = { MAX, make };
+  const api = { MAX, DATA, ECC, BLOCKS, EXP, LOG, MASKS, mul, frame, formatAt, formatOf, order, make };
   root.QH = Object.assign(root.QH || {}, { qr: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

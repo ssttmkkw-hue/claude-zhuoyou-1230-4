@@ -1,6 +1,6 @@
 /* 另外两本册子。桌上册：人手一台每打完一桌，这台手机上画的、别人猜成什么、收齐了的总分，记一页。添笔册：两个人打完只添一笔，记一页。
    题目都能由桌号或种子算出，所以页里只记画和猜的。纯函数，不碰存储。
-   桌上册一页为 { id, d: 日期, c: 桌号, t: 座位, n: [各座的名字]，没写就没有, p: 压缩后的画, g: [每轮各人猜的], s: [收到的报数], o: [扫码收到的别人的画，见 wall.js]，没有就不写 }。
+   桌上册一页为 { id, d: 日期, c: 桌号, t: 座位, n: [各座的名字]，没写就没有, p: 压缩后的画, g: [每轮各人猜的], s: [收到的报数], o: [扫码收到的别人的画，见 wall.js]，没有就不写, b: [第几轮, 座位] 大家选出的最妙一幅，没选就不写 }。
    添笔册一页为 { id, d, n: [两人的名字], e: 种子, l: 给几种图元, p: [每题添的几笔], g: [每题猜过的词] }。 */
 (function (root) {
   'use strict';
@@ -18,8 +18,12 @@
 
   /* ---- 桌上册 ---- */
   const table = r => T.tidy({ ...T.create(r.c, r.t, r.n), done: r.p.split('_').map((p, k) => ({ p, g: r.g[k] })), sheets: r.s });
-  const pages = book(r => { if (!day(r) || typeof r.p !== 'string' || !Array.isArray(r.g) || !Array.isArray(r.s) || r.p.split('_').length !== r.g.length) return false; const s = table(r); return !!s && T.turn(s).stage === 'over' && s.sheets.length === r.s.length && (r.o === undefined || Array.isArray(r.o) && r.o.length > 0 && r.o.every(x => L.sound(r.c, x) && x.t !== r.t) && L.tidy(r.c, r.o).length === r.o.length); },
-    ({ id, d, c, t, n, p, g, s, o }) => ({ id, d, c, t, ...n && { n: n.slice() }, p, g: g.map(l => l.slice()), s: s.slice(), ...o && { o: L.tidy(c, o) } }));
+  /* 选得上最妙的，得是手上有的、落过笔的一幅。 */
+  const canStar = (r, b) => Array.isArray(b) && b.length === 2 && b.every(Number.isInteger) && (x => !!x && !!x.p.split('_')[b[0]] && x.p.split('_')[b[0]] !== '0')([{ t: r.t, p: r.p }, ...r.o || []].find(x => x.t === b[1]));
+  const star = (r, k, seat) => canStar(r, [k, seat]) ? { ...r, b: [k, seat] } : r;
+  const starOf = r => r.b ? { k: r.b[0], seat: r.b[1], word: W.at(T.deal(r.c)[r.b[0]].group).words[T.deal(r.c)[r.b[0]].targets[r.b[1]]].name } : null;
+  const pages = book(r => { if (!day(r) || typeof r.p !== 'string' || !Array.isArray(r.g) || !Array.isArray(r.s) || r.p.split('_').length !== r.g.length) return false; const s = table(r); return !!s && T.turn(s).stage === 'over' && s.sheets.length === r.s.length && (r.o === undefined || Array.isArray(r.o) && r.o.length > 0 && r.o.every(x => L.sound(r.c, x) && x.t !== r.t) && L.tidy(r.c, r.o).length === r.o.length) && (r.b === undefined || canStar(r, r.b)); },
+    ({ id, d, c, t, n, p, g, s, o, b }) => ({ id, d, c, t, ...n && { n: n.slice() }, p, g: g.map(l => l.slice()), s: s.slice(), ...o && { o: L.tidy(c, o) }, ...b && { b: b.slice() } }));
   /* 扫到一份别人的画，记进这一页；他的得分也一起补上，念过的数就换成算出来的。自己座位的不收。 */
   function join(r, x) {
     if (!L.sound(r.c, x) || x.t === r.t) return r; const num = L.number(r.c, x);
@@ -27,9 +31,9 @@
   }
   const wall = r => L.put(r.o || [], { t: r.t, p: r.p, g: r.g }); // 手上凑到的全部，连自己的
   /* 再记一次同一页时，扫到的画要留着；从备份合进来时，那边多凑到几份也收下，full 是这样补全的页数。 */
-  const fill = (a, b) => (b.o || []).reduce((r, x) => (r.o || []).some(y => y.t === x.t) ? r : join(r, x), a);
-  const desks = { ...pages, put: (list, r) => { const old = list.find(x => x.id === r.id); return pages.put(list, old ? fill(r, old) : r); },
-    merge: (a, b) => { let full = 0; const m = pages.merge(a.map(r => { const twin = b.find(x => x.id === r.id), f = twin ? fill(r, twin) : r; if (f !== r) full++; return f; }), b); return { ...m, full }; } };
+  const fill = (a, b) => (b.o || []).reduce((r, x) => (r.o || []).some(y => y.t === x.t) ? r : join(r, x), a), chosen = (a, b) => a.b || !b.b ? a : star(a, ...b.b); // 选过的最妙一幅也一样留着
+  const desks = { ...pages, put: (list, r) => { const old = list.find(x => x.id === r.id); return pages.put(list, old ? chosen(fill(r, old), old) : r); },
+    merge: (a, b) => { let full = 0; const m = pages.merge(a.map(r => { const twin = b.find(x => x.id === r.id), f = twin ? fill(r, twin) : r; if (f !== r) full++; return twin ? chosen(f, twin) : f; }), b); return { ...m, full }; } };
   /* 打完的一桌变成一页。没打完返回 null。 */
   function ofDesk(s, d) {
     if (T.turn(s).stage !== 'over') return null; const p = s.done.map(x => x.p).join('_'), g = s.done.map(x => x.g.slice());
@@ -79,7 +83,7 @@
   const others = r => (r.o || []).length ? L.open(r.c, r.o).rounds.flatMap((x, k) => x.pics.map(p => ({ ...p, words: W.at(T.deal(r.c)[k].group).words.map(w => w.name), p: r.o.find(y => y.t === p.seat).p.split('_')[k] }))) : [];
   /* 桌上册里的画，交给 crowd.js 的 kinds 摆进“同一个词，几种画法”。 */
   const arts = list => list.flatMap(r => { const p = r.p.split('_'); return [...openDesk(r).rounds.map((x, k) => ({ word: x.word, pieces: x.pieces, p: p[k], seat: r.t, who: isNamed(r, r.t) ? r.n[r.t] : '你', d: r.d, ok: x.said.some(y => y.ok) })), ...others(r).map(x => ({ word: x.word, pieces: x.pieces, p: x.p, seat: x.seat, who: nameOf(r, x.seat), d: r.d, ok: x.ok > 0 }))]; });
-  const api = { desks, touches, join, wall, ofDesk, openDesk, deskStats, deskQuiz, nameOf, ofTouch, openTouch, touchStats, touchQuiz, whole, arts };
+  const api = { desks, touches, join, wall, star, starOf, ofDesk, openDesk, deskStats, deskQuiz, nameOf, ofTouch, openTouch, touchStats, touchQuiz, whole, arts };
   root.QH = Object.assign(root.QH || {}, { keep: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
