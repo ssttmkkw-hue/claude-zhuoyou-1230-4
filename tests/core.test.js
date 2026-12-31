@@ -1290,3 +1290,47 @@ test('最妙的一幅：只能选手上有、落过笔的；再记一次、搬�
   assert.equal(K32.star(r, k, 2), r, '没扫到的不能选'); assert.equal(K32.star(full, 9, 0), full); assert.deepEqual(K32.desks.tidy(JSON.parse(JSON.stringify([s]))), [s]); assert.deepEqual(K32.desks.put([s], r)[0].b, [k, 2]); for (const bad of [[k], [k, 7], 'x', [9, 0], null]) assert.deepEqual(K32.desks.tidy([{ ...full, b: bad }]), [], JSON.stringify(bad));
   const { data, news } = P32.merge({ desks: [full] }, P32.read(P32.pack({ desks: [s] }, '20270103')).data); assert.deepEqual(data.desks[0].b, [k, 2]); assert.deepEqual(P32.tell(news), []); assert.deepEqual(P32.merge({ desks: [r] }, { desks: [s] }).data.desks[0].b, [k, 2]);
 });
+
+/* ---- 第 35 轮：面对面、拆开的二维码 ---- */
+const F35 = require('../js/facing.js'), E35 = require('../js/pact.js');
+/* 打完一局：两个人各放几件。plan(k, i, 对面的词) 返回 [猜第几个词, 第几毫秒]，null 是不猜。 */
+function play35(code, plan, names) {
+  const s = F35.create(code, names);
+  for (let k = 0; k < F35.ROUNDS; k++) {
+    const r = F35.round(s), kit = r.view(0).kit || S33.SHAPE_IDS, w = [0, 1].map(i => r.view(i).target); assert.ok(r.start(-3000).ok);
+    for (const i of [0, 1]) for (let j = 0; j < 2; j++) assert.ok(r.act(i, { type: 'add', shape: kit[j % kit.length], x: 1 + j * 3, y: 2 + i }, 500 + j).ok);
+    [0, 1].map(i => [i, plan(k, i, w[1 - i])]).filter(x => x[1]).sort((a, b) => a[1][1] - b[1][1]).forEach(([i, [g, t]]) => assert.ok(r.guess(i, g, t).ok)); r.advanceTo(90000); assert.ok(F35.next(s, r));
+  }
+  return s;
+}
+test('面对面：两块画板互不相干；猜一次就定；都猜过就收盘；前 20 秒 2 分，之后 1 分；到点拒收', () => {
+  const s = F35.create(F35.make(false, 77)), r = F35.round(s), [a, b] = [r.view(0).target, r.view(1).target]; assert.equal(r.guess(0, b, 0).ok, false, '还没开画'); assert.ok(r.start(-3000).ok); assert.equal(r.start(-3000).ok, false); assert.equal(r.act(0, { type: 'add', shape: 'circle', x: 2, y: 2 }, -1).ok, false, '倒数时不能画');
+  assert.ok(r.act(0, { type: 'add', shape: 'circle', x: 2, y: 2 }, 10).ok); assert.ok(r.act(1, { type: 'add', shape: 'tri', x: 4, y: 4 }, 10).ok); assert.equal(r.view(0).pieces[0].shape, 'circle'); assert.equal(r.view(0).theirs[0].shape, 'tri'); assert.equal(r.view(1).theirs[0].shape, 'circle'); assert.equal(r.act(0, { type: 'finish' }, 11).ok, false);
+  assert.ok(r.guess(0, b, 19999).ok); assert.equal(r.guess(0, b, 20000).ok, false); assert.ok(!JSON.stringify(r.view(1)).includes('"guess":')); assert.deepEqual(r.view(1).guessed, [true, false]); assert.equal(r.view(1).mine, null); assert.ok(r.act(0, { type: 'add', shape: 'line', x: 1, y: 1 }, 20100).ok, '猜过还能画'); assert.equal(r.guess(1, 6, 20200).ok, false);
+  assert.ok(r.guess(1, a, 20000 + 300).ok); assert.equal(r.phase, 'reveal'); assert.deepEqual(r.view(0).result.map(x => x.points), [2, 1]); assert.equal(r.act(0, { type: 'undo' }, 20400).ok, false);
+  const late = F35.round(F35.create(F35.make(false, 77))); late.start(-3000); assert.ok(late.guess(0, b, 44999).ok); assert.equal(late.guess(1, a, 45000).ok, false); assert.equal(late.phase, 'reveal'); assert.deepEqual(late.view(0).result.map(x => [x.guess, x.points]), [[b, 1], [F35.NONE, 0]]);
+  const slow = F35.round(F35.create(F35.make(false, 77, 1))); slow.start(-6000); slow.guess(0, slow.view(1).target, 39999); slow.guess(1, slow.view(0).target, 40000); assert.deepEqual(slow.view(0).result.map(x => x.points), [2, 1], '慢慢画同比放大');
+});
+test('面对面：揭晓前看不出对面的词；换掉对面的词和猜的，自己这边看到的不变', () => {
+  const code = F35.make(false, 5), s = F35.create(code), r = F35.round(s); r.start(-3000); r.act(1, { type: 'add', shape: 'arc', x: 3, y: 3 }, 100); const before = JSON.stringify(r.view(0)); r.guess(1, 2, 200); const x = r.view(0); assert.deepEqual(x.guessed, [false, true]); assert.equal(x.result, null);
+  const y = F35.round(s); y.start(-3000); y.act(1, { type: 'add', shape: 'arc', x: 3, y: 3 }, 100); assert.equal(JSON.stringify(y.view(0)), before); y.guess(1, 4, 200); assert.equal(JSON.stringify(y.view(0)), JSON.stringify(x)); assert.ok(!('target' in x.words)); assert.ok(!Object.keys(x).some(k => /answer|secret/.test(k)));
+});
+test('面对面：存到一半能接上，两边的画、猜的和时间都在；坏档不要；六种限制都走得完', () => {
+  for (let rule = 0; rule < 6; rule++) { const s = play35(F35.make(rule === 2, 77, rule), (k, i, w) => k === 1 ? null : [i ? w : (w + k % 2) % 6, 3000 + i], ['小明', '阿花']); assert.ok(F35.over(s)); assert.deepEqual(F35.tidy(JSON.parse(JSON.stringify(s))), s, rule); const t = F35.total(s), all = F35.rounds(s).flatMap(r => r.each); assert.equal(t.hits, all.filter(x => x.ok).length); assert.equal(t.points, t.hits * 2); assert.equal(all.filter(x => !x.said).length, 2); assert.ok(t.points <= F35.FULL); }
+  const s = F35.create(F35.make(true, 9)), r = F35.round(s); r.start(-3000); r.act(0, { type: 'add', shape: 'rect', x: 2, y: 2 }, 50); r.act(1, { type: 'add', shape: 'line', x: 4, y: 2 }, 60); r.guess(1, 3, 900); r.advanceTo(1500); s.draw = r.save(); const back = F35.tidy(JSON.parse(JSON.stringify(s))), z = F35.round(back); assert.deepEqual(z.view(0), r.view(0)); assert.deepEqual(z.view(1), r.view(1)); assert.equal(z.guess(1, 2, 1600).ok, false); assert.ok(z.guess(0, 2, 1600).ok); assert.equal(z.phase, 'reveal');
+  back.draw = z.save(); assert.deepEqual(F35.round(F35.tidy(JSON.parse(JSON.stringify(back)))).view(0).result, z.view(0).result, '停在揭晓页也接得上');
+  assert.equal(F35.tidy(null), null); assert.equal(F35.tidy({ ...s, code: 1232 }), null, '三个人的桌号不行'); assert.equal(F35.tidy({ ...s, names: ['甲甲', '甲甲'] }), null); assert.equal(F35.tidy({ ...s, done: [{ p: '0_0', g: [1, 9], t: [1, 1] }] }), null); assert.equal(F35.tidy({ ...s, draw: { d: [{ acts: [[0, { type: 'x' }]], t: 1 }, { acts: [], t: 1 }], g: [null, null], t: [null, null] } }).draw, null, '坏的一轮重画');
+});
+test('面对面：打完收进默契册，没猜的写明白，也不拿来当选项；搬家还在', () => {
+  const s = play35(F35.make(false, 31), (k, i, w) => i && k < 2 ? null : [k === 3 ? (w + 1) % 6 : w, 5000 + i], ['小明', '阿花']), p = F35.page(s, '20270101'), t = F35.total(s); assert.equal(F35.page(F35.create(s.code), '20270101'), null);
+  assert.deepEqual(E35.tidy(JSON.parse(JSON.stringify([p]))), [p]); assert.equal(E35.hits(p), t.hits); assert.equal(p.a.filter(x => x === E35.NONE).length, 2); const i = p.a.indexOf(E35.NONE); assert.equal(i % 2, 0, '第 1 席没猜，记在第 0 席的画上'); assert.match(E35.tellOf(p, i), /小明画的.+，阿花没来得及猜/);
+  for (const q of [...E35.quiz(p), ...[1, 2, 3, 4].flatMap(x => E35.revisit([p], x))]) assert.ok(!q.options.includes(E35.NONE)); assert.equal(E35.put([p], F35.page(s, '20270102')).length, 1); assert.equal(P32.merge({ mates: [] }, P32.read(P32.pack({ mates: [p] }, '20270103')).data).data.mates[0].f, 1);
+  const rs = F35.rounds(s); rs.forEach((r, k) => assert.deepEqual([p.w[k * 2], p.w[k * 2 + 1]], r.words));
+});
+test('拆开的二维码：每张 33 格以内；先后打乱、重复都凑得齐；两个人的混着扫也分得清；坏一张就重来', () => {
+  const rnd = G.rng(35); for (const code of [1230, 1232, 1238]) for (const many of [0, 4, 8]) {
+    const [a, b] = party33(code, many, 3).map(L33.mine).map(x => L33.pack(code, x)), pa = L33.split(a), pb = L33.split(b), bag = {}; for (const t of [...pa, ...pb]) assert.ok(Q31.make(t).length <= 33, t.length + ' 字节'); const got = []; for (const t of G.shuffled([...pa, ...pb, ...pa, ...pb], rnd)) { const x = L33.gather(bag, t); if (x.hash) got.push(x.hash); } assert.deepEqual(got.sort(), [a, b].sort()); assert.deepEqual(L33.gather(bag, pa[0]), { done: true });
+  }
+  const h = L33.pack(1230, L33.mine(party33(1230, 6)[0])), l = L33.split(h), bag = {}; assert.equal(L33.gather(bag, h), null); assert.equal(L33.gather(bag, '#h=1234567.3.2.abc'), null); L33.gather(bag, l[0].slice(0, -1) + (l[0].endsWith('0') ? '1' : '0')); let last; for (const t of l.slice(1)) last = L33.gather(bag, t); assert.equal(last.have, 0); for (const t of l) last = L33.gather(bag, t); assert.equal(last.hash, h);
+  assert.equal(snap34(Q31.make(l[0]), rnd, { yaw: .1, noise: 20 }), l[0]);
+});

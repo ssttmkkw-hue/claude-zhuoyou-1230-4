@@ -31,6 +31,17 @@
     const x = { t: +t, p: pics.join('_'), g: Array.from({ length: rounds }, (_, k) => [...g.slice(k * (n - 1), (k + 1) * (n - 1))].map(w => w - 1)) };
     return sound(+c, x) ? { code: +c, part: x, error: '' } : bad;
   }
+  /* 分清是谁的那几张，三位校验不够：两个人的偶尔会一样。 */
+  function tag(s) { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h.toString(36).padStart(7, '0'); }
+  /* 码太密时拆成几张，轮流亮：#h=编号.第几张.共几张.一段。只给网页里的扫码用，不带网址，每张最多 78 字节，码只有 33 格宽。 */
+  const PIECE = 62;
+  function split(hash) { const all = hash.slice(3), n = Math.max(2, Math.ceil(all.length / PIECE)), size = Math.ceil(all.length / n); return Array.from({ length: n }, (_, i) => `#h=${tag(all)}.${i + 1}.${n}.${all.slice(i * size, (i + 1) * size)}`); }
+  /* 收一张。bag 是一次扫码里攒着的，先后不拘。不是这种码返回 null；凑齐那一刻带 hash，之后再扫到的带 done。 */
+  function gather(bag, text) {
+    const m = /^#h=([0-9a-z]{7})\.([1-9])\.([2-9])\.([\w.-]+)$/.exec(text); if (!m || +m[2] > +m[3]) return null; const [, id, i, n, part] = m, key = id + n; if (bag[key] === true) return { done: true };
+    const l = bag[key] = bag[key] || Array(+n).fill(null); l[i - 1] = part; const have = l.filter(x => x !== null).length; if (have < l.length) return { have, n: l.length };
+    const all = l.join(''); if (tag(all) !== id) { delete bag[key]; return { have: 0, n: l.length }; } bag[key] = true; return { have, n: l.length, hash: '#k=' + all };
+  }
   /* 收一份：同一座位再收就换掉，按座位排。 */
   const put = (list, x) => [...list.filter(y => y.t !== x.t), { t: x.t, p: x.p, g: x.g.map(l => l.slice()) }].sort((a, b) => a.t - b.t);
   const same = (a, b) => a.t === b.t && a.p === b.p && JSON.stringify(a.g) === JSON.stringify(b.g);
@@ -61,7 +72,7 @@
     all.filter(p => !p.ok).sort((a, b) => b.pieces.length - a.pieces.length).some(p => add('lost', [p]));
     return out;
   }
-  const api = { VERSION, mine, sound, pack, unpack, put, same, tidy, hold, held, number, open };
+  const api = { VERSION, mine, sound, pack, unpack, split, gather, put, same, tidy, hold, held, number, open };
   root.QH = Object.assign(root.QH || {}, { wall: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
