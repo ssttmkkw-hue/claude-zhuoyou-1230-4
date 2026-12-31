@@ -108,11 +108,12 @@
   }
 
   /* 同一个词，几种画法。只列有两幅以上不同画的词，画得多的在前；每个词里新画的在前，一模一样的只摆一幅。
-     返回 [{ word, arts: [{ pieces, seat, who, d, ok }] }]，画册里的画不知道是谁、哪天画的，who、d 为空。 */
-  function kinds(mates, crowds, album) {
+     返回 [{ word, arts: [{ pieces, seat, who, d, ok }] }]，画册里的画不知道是谁、哪天画的，who、d 为空。more 是别的册子里的画，样子同下面拼出来的（见 keep.js 的 arts）。 */
+  function kinds(mates, crowds, album, more = []) {
     const all = [
       ...mates.flatMap(r => { const p = r.p.split('_'); return E.art(r).map((pieces, i) => ({ word: r.w[i], pieces, p: p[i], seat: i % 2, who: r.n[i % 2], d: r.d, ok: r.a[i] === r.w[i] })); }),
-      ...crowds.flatMap(r => { const p = r.p.split('_'); return art(r).map((pieces, k) => ({ word: wordOf(r, k), pieces, p: p[k], seat: k % r.n.length, who: team(r, k), d: r.d, ok: !!solve(r, k) })); })
+      ...crowds.flatMap(r => { const p = r.p.split('_'); return art(r).map((pieces, k) => ({ word: wordOf(r, k), pieces, p: p[k], seat: k % r.n.length, who: team(r, k), d: r.d, ok: !!solve(r, k) })); }),
+      ...more
     ].sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0).concat(album.map(b => ({ word: b.w, pieces: B.drawn(b), p: b.p, seat: 0, who: '', d: '', ok: true })));
     const by = new Map(); for (const { p, ...x } of all) { if (!x.pieces.length) continue; if (!by.has(x.word)) by.set(x.word, new Map()); const l = by.get(x.word); if (!l.has(p)) l.set(p, x); }
     return [...by].filter(([, l]) => l.size > 1).map(([word, l]) => ({ word, arts: [...l.values()].map(({ word: _, ...x }) => x).slice(0, SHOW) })).sort((a, b) => b.arts.length - a.arts.length);

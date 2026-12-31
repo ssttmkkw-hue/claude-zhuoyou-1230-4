@@ -1,8 +1,8 @@
-/* 二维码：把一条短链接变成黑白格，给旁边的人扫。只做用得上的一小部分：字节模式、纠错 L 级、1 到 5 型（最长 106 字节），这几型都只有一块数据。
+/* 二维码：把一条短链接变成黑白格，给旁边的人扫。只做用得上的一小部分：字节模式、纠错 L 级、1 到 8 型（最长 192 字节）；6 型起数据分成两块，交错着放。
    make 返回 [[0|1]]，1 为黑；太长返回 null。全在本机算，不请求任何服务。 */
 (function (root) {
   'use strict';
-  const DATA = [19, 34, 55, 80, 108], ECC = [7, 10, 15, 20, 26], MAX = 106;
+  const DATA = [19, 34, 55, 80, 108, 136, 156, 194], ECC = [7, 10, 15, 20, 26, 18, 20, 24], BLOCKS = [1, 1, 1, 1, 1, 2, 2, 2], MAX = 192; // ECC 是每一块的
   const EXP = [], LOG = []; for (let i = 0, x = 1; i < 255; i++) { EXP[i] = x; LOG[x] = i; x <<= 1; if (x & 256) x ^= 285; }
   const mul = (a, b) => a && b ? EXP[(LOG[a] + LOG[b]) % 255] : 0;
   /* 里德-所罗门校验码。 */
@@ -26,11 +26,14 @@
     const bytes = [...new TextEncoder().encode(text)], v = DATA.findIndex(n => bytes.length + 2 <= n); if (v < 0) return null;
     const bits = [], push = (x, n) => { for (let i = n - 1; i >= 0; i--) bits.push(x >> i & 1); }; push(4, 4); push(bytes.length, 8); bytes.forEach(b => push(b, 8)); push(0, Math.min(4, DATA[v] * 8 - bits.length)); while (bits.length % 8) bits.push(0);
     const data = []; for (let i = 0; i < bits.length; i += 8) data.push(parseInt(bits.slice(i, i + 8).join(''), 2)); for (let i = 0; data.length < DATA[v]; i++) data.push(i % 2 ? 17 : 236);
-    const all = [...data, ...check(data, ECC[v])], n = 21 + v * 4, m = Array.from({ length: n }, () => Array(n).fill(0)), fixed = m.map(r => r.map(() => false));
+    const size = DATA[v] / BLOCKS[v], parts = Array.from({ length: BLOCKS[v] }, (_, i) => data.slice(i * size, (i + 1) * size)), codes = parts.map(p => check(p, ECC[v])), weave = l => l[0].flatMap((_, i) => l.map(p => p[i]));
+    const all = [...weave(parts), ...weave(codes)], n = 21 + v * 4, m = Array.from({ length: n }, () => Array(n).fill(0)), fixed = m.map(r => r.map(() => false));
     const set = (r, c, x) => { if (r >= 0 && c >= 0 && r < n && c < n) { m[r][c] = x ? 1 : 0; fixed[r][c] = true; } };
     for (let i = 0; i < n; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
     for (const [r, c] of [[3, 3], [3, n - 4], [n - 4, 3]]) for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) { const d = Math.max(Math.abs(i), Math.abs(j)); set(r + i, c + j, d !== 2 && d !== 4); }
-    if (v) for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) set(n - 7 + i, n - 7 + j, Math.max(Math.abs(i), Math.abs(j)) !== 1);
+    const far = n - 7, half = (far + 6) / 2, spots = !v ? [] : v < 6 ? [[far, far]] : [[far, far], [half, half], [half, far], [far, half], [6, half], [half, 6]]; // 校正图形；7 型起中间多一排
+    for (const [r, c] of spots) for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) set(r + i, c + j, Math.max(Math.abs(i), Math.abs(j)) !== 1);
+    if (v >= 6) { let x = v + 1 << 12; for (let i = 17; i >= 12; i--) if (x >> i & 1) x ^= 0x1f25 << i - 12; const f = v + 1 << 12 | x; for (let i = 0; i < 18; i++) { const a = Math.floor(i / 3), b = n - 11 + i % 3; set(a, b, f >> i & 1); set(b, a, f >> i & 1); } } // 7 型起要写明是几型
     const format = mask => { const d = 8 | mask; let x = d << 10; for (let i = 14; i >= 10; i--) if (x >> i & 1) x ^= 0x537 << i - 10; const f = (d << 10 | x) ^ 0x5412, b = i => f >> i & 1;
       for (let i = 0; i < 6; i++) { set(i, 8, b(i)); set(8, 5 - i, b(9 + i)); } set(7, 8, b(6)); set(8, 8, b(7)); set(8, 7, b(8));
       for (let i = 0; i < 8; i++) set(8, n - 1 - i, b(i)); for (let i = 8; i < 15; i++) set(n - 15 + i, 8, b(i)); set(n - 8, 8, 1); };

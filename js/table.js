@@ -1,5 +1,6 @@
 /* 人手一台：二到六个人各拿自己的手机，输同一个桌号。手机之间不传任何东西，题目全由桌号算出，所以大家看到的主题一样，词各不相干。
    一起画，画完把手机顺时针递一圈，每个人在别人的手机上猜；转回来揭晓。最后各报六位数，合成总分。纯函数，不碰页面和存储。
+   开桌的人可以写上各座的名字，跟着链接和二维码走；只输桌号上桌的看不到，就用几号称呼。
    桌号四位，末位说明几个人、画什么词：(人数 − 2) × 2，撞脸词再加 1。
    deal、again、seal 的算法和题库里词组的次序发布后不能改，否则两台手机版本不同时题目会对不上。 */
 (function (root) {
@@ -18,8 +19,14 @@
   /* 原班人马再来一桌：各自算出同一个新桌号，不用再报一遍。 */
   const again = code => { const next = (100 + (Math.floor(code / 10) - 100 + 379) % 900) * 10 + code % 10; return next; };
 
-  /* ---- 一台手机上的状态。seat 从 0 数。draw 为手上这一轮的作画存档，g 为别人在这台手机上的猜，done 为揭晓过的各轮 { p 画, g } ---- */
-  const create = (code, seat) => ({ v: VERSION, code, seat, done: [], draw: null, g: [], sheets: [] });
+  /* ---- 一台手机上的状态。seat 从 0 数，names 为各座的名字，没写就没有。draw 为手上这一轮的作画存档，g 为别人在这台手机上的猜，done 为揭晓过的各轮 { p 画, g } ---- */
+  const create = (code, seat, names) => ({ v: VERSION, code, seat, ...names && { names: names.slice() }, done: [], draw: null, g: [], sheets: [] });
+  /* 各座的名字：空着的叫几号；一个都没写，names 就是 null；重名带 error。 */
+  function call(list, n) {
+    const raw = Array.from({ length: n }, (_, i) => [...String(list[i] || '').replace(/\s+/g, '')].slice(0, M.CROWD.len).join('')), names = raw.map((s, i) => s || `${i + 1}号`), twin = names.find((s, i) => names.indexOf(s) < i);
+    return { names: raw.some(Boolean) ? names : null, error: twin ? `有两个人都叫“${twin}”，请改一个` : '' };
+  }
+  const isCall = (names, n) => Array.isArray(names) && names.length === n && names.every(s => typeof s === 'string') && (c => !c.error && !!c.names && c.names.every((s, i) => s === names[i]))(call(names, n));
   const optsOf = s => { const d = deal(s.code)[s.done.length]; return { seed: s.code, group: d.group, targets: [d.targets[s.seat]], alone: true }; };
   /* 手上这一轮的画板；还没开画就是新的。存档坏了从头画。 */
   function board(s) { let g = null; if (s.draw) { try { g = G.restore(optsOf(s), s.draw); } catch { /* 重画 */ } } return g || G.createGame(optsOf(s)); }
@@ -62,23 +69,25 @@
     return { rows: rows.slice().sort((x, y) => y.sum - x.sum || x.seat - y.seat), hits: rows.reduce((a, r) => a + r.drew, 0), of: n * (n - 1) * rounds, close: most && n > 2 && top.length <= 2 ? top : [] };
   }
 
-  /* 邀请链接 #j=版本.桌号。 */
-  const pack = code => `#j=${VERSION}.${code}`;
+  /* 邀请链接 #j=版本.桌号，写了名字再接一段：各座的名字用空格连起来，空着的留空，按 UTF-8 转成网址里能用的字符。 */
+  const wrap = names => btoa(String.fromCharCode(...new TextEncoder().encode(names.map((s, i) => s === `${i + 1}号` ? '' : s).join(' ')))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  function unwrap(text, n) { try { const l = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))).split(' '), names = l.map((s, i) => s || `${i + 1}号`); return l.length === n && isCall(names, n) ? names : null; } catch { return null; } }
+  const pack = (code, names) => `#j=${VERSION}.${code}${names ? '.' + wrap(names) : ''}`;
   function unpack(hash) {
-    if (!/^#j=/.test(hash)) return null; const m = /^(\d+)\.(\d{4})$/.exec(hash.slice(3));
-    return m && +m[1] !== VERSION ? { error: '两边的游戏版本不同，请都刷新一下再试' } : m && isCode(+m[2]) ? { code: +m[2], error: '' } : { error: '链接不完整' };
+    if (!/^#j=/.test(hash)) return null; const m = /^(\d+)\.(\d{4})(?:\.([\w-]{1,140}))?$/.exec(hash.slice(3)), ok = m && +m[1] === VERSION && isCode(+m[2]), names = ok && m[3] ? unwrap(m[3], about(+m[2]).n) : null;
+    return m && +m[1] !== VERSION ? { error: '两边的游戏版本不同，请都刷新一下再试' } : ok && (names || !m[3]) ? { code: +m[2], ...names && { names }, error: '' } : { error: '链接不完整' };
   }
   /* 读回存着的；坏了返回 null。 */
   function tidy(s) {
     try {
       if (!s || s.v !== VERSION || !isCode(s.code)) return null; const { n, rounds } = about(s.code), ok = w => Number.isInteger(w) && w >= PASS && w <= 5;
-      if (!Number.isInteger(s.seat) || s.seat < 0 || s.seat >= n || !Array.isArray(s.done) || s.done.length > rounds || !s.done.every(d => d && typeof d.p === 'string' && M.unpackPics(d.p, 1) && Array.isArray(d.g) && d.g.length === n - 1 && d.g.every(ok))) return null;
+      if (!Number.isInteger(s.seat) || s.seat < 0 || s.seat >= n || s.names !== undefined && !isCall(s.names, n) || !Array.isArray(s.done) || s.done.length > rounds || !s.done.every(d => d && typeof d.p === 'string' && M.unpackPics(d.p, 1) && Array.isArray(d.g) && d.g.length === n - 1 && d.g.every(ok))) return null;
       if (!Array.isArray(s.g) || s.g.length > n - 1 || !s.g.every(ok) || !Array.isArray(s.sheets)) return null;
-      const out = { ...create(s.code, s.seat), done: s.done.map(d => ({ p: d.p, g: d.g.slice() })) }; if (out.done.length < rounds && s.draw) { out.draw = s.draw; if (board(out).phase === 'preview') out.draw = null; if (board(out).phase === 'reveal') out.g = s.g.slice(); }
+      const out = { ...create(s.code, s.seat, s.names), done: s.done.map(d => ({ p: d.p, g: d.g.slice() })) }; if (out.done.length < rounds && s.draw) { out.draw = s.draw; if (board(out).phase === 'preview') out.draw = null; if (board(out).phase === 'reveal') out.g = s.g.slice(); }
       if (out.done.length === rounds) for (const t of s.sheets) take(out, t); return out;
     } catch { return null; }
   }
-  const api = { MIN, MAX, PASS, isCode, make, about, deal, again, create, board, turn, guess, next, answer, pieces, hits, seal, unseal, take, total, pack, unpack, tidy };
+  const api = { MIN, MAX, PASS, isCode, make, about, call, deal, again, create, board, turn, guess, next, answer, pieces, hits, seal, unseal, take, total, pack, unpack, tidy };
   root.QH = Object.assign(root.QH || {}, { table: api });
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
