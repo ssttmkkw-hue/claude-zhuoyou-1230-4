@@ -1,8 +1,8 @@
-/* 二维码：把一条短链接变成黑白格，给旁边的人扫。只做用得上的一小部分：字节模式、纠错 L 级、1 到 8 型（最长 192 字节）；6 型起数据分成两块，交错着放。
+/* 二维码：把一条短链接变成黑白格，给旁边的人扫。只做用得上的一小部分：字节模式、纠错 L 级、1 到 10 型（最长 271 字节）；6 型起数据分成几块，交错着放，10 型的几块不一样长。
    make 返回 [[0|1]]，1 为黑；太长返回 null。全在本机算，不请求任何服务。 */
 (function (root) {
   'use strict';
-  const DATA = [19, 34, 55, 80, 108, 136, 156, 194], ECC = [7, 10, 15, 20, 26, 18, 20, 24], BLOCKS = [1, 1, 1, 1, 1, 2, 2, 2], MAX = 192; // ECC 是每一块的
+  const DATA = [19, 34, 55, 80, 108, 136, 156, 194, 232, 274], ECC = [7, 10, 15, 20, 26, 18, 20, 24, 30, 18], BLOCKS = [1, 1, 1, 1, 1, 2, 2, 2, 2, 4], MAX = 271; // ECC 是每一块的
   const EXP = [], LOG = []; for (let i = 0, x = 1; i < 255; i++) { EXP[i] = x; LOG[x] = i; x <<= 1; if (x & 256) x ^= 285; }
   const mul = (a, b) => a && b ? EXP[(LOG[a] + LOG[b]) % 255] : 0;
   /* 里德-所罗门校验码。 */
@@ -23,10 +23,11 @@
     return sum + Math.floor(Math.abs(dark / n / n * 100 - 50) / 5) * 10;
   }
   function make(text) {
-    const bytes = [...new TextEncoder().encode(text)], v = DATA.findIndex(n => bytes.length + 2 <= n); if (v < 0) return null;
-    const bits = [], push = (x, n) => { for (let i = n - 1; i >= 0; i--) bits.push(x >> i & 1); }; push(4, 4); push(bytes.length, 8); bytes.forEach(b => push(b, 8)); push(0, Math.min(4, DATA[v] * 8 - bits.length)); while (bits.length % 8) bits.push(0);
+    const bytes = [...new TextEncoder().encode(text)], v = DATA.findIndex((n, i) => bytes.length + (i < 9 ? 2 : 3) <= n); if (v < 0) return null;
+    const bits = [], push = (x, n) => { for (let i = n - 1; i >= 0; i--) bits.push(x >> i & 1); }; push(4, 4); push(bytes.length, v < 9 ? 8 : 16); bytes.forEach(b => push(b, 8)); push(0, Math.min(4, DATA[v] * 8 - bits.length)); while (bits.length % 8) bits.push(0);
     const data = []; for (let i = 0; i < bits.length; i += 8) data.push(parseInt(bits.slice(i, i + 8).join(''), 2)); for (let i = 0; data.length < DATA[v]; i++) data.push(i % 2 ? 17 : 236);
-    const size = DATA[v] / BLOCKS[v], parts = Array.from({ length: BLOCKS[v] }, (_, i) => data.slice(i * size, (i + 1) * size)), codes = parts.map(p => check(p, ECC[v])), weave = l => l[0].flatMap((_, i) => l.map(p => p[i]));
+    const size = Math.floor(DATA[v] / BLOCKS[v]), long = DATA[v] % BLOCKS[v], from = i => i * size + Math.max(0, i - BLOCKS[v] + long); // 分不匀时，多出来的一个字节给后面几块
+    const parts = Array.from({ length: BLOCKS[v] }, (_, i) => data.slice(from(i), from(i + 1))), codes = parts.map(p => check(p, ECC[v])), weave = l => l[l.length - 1].flatMap((_, i) => l.filter(p => i < p.length).map(p => p[i]));
     const all = [...weave(parts), ...weave(codes)], n = 21 + v * 4, m = Array.from({ length: n }, () => Array(n).fill(0)), fixed = m.map(r => r.map(() => false));
     const set = (r, c, x) => { if (r >= 0 && c >= 0 && r < n && c < n) { m[r][c] = x ? 1 : 0; fixed[r][c] = true; } };
     for (let i = 0; i < n; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
